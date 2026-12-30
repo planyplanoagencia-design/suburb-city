@@ -1,0 +1,25 @@
+{
+  "name": "suburb-city",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Suburb City - Juego 3D web online ultra-ligero ambientado entre la Calle 20 y Chambers, Suburbio de Guayaquil",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "server": "node server/index.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0",
+    "@netlify/functions": "^2.8.2",
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "@types/ws": "^8.5.13",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}

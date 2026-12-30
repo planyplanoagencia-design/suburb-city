@@ -1,0 +1,94 @@
+import { MAP_HALF_SIZE } from '../config/constants';
+import { BoxCollider, WalkableSurface } from '../types/game';
+
+/** Altura del piso (calle, escalera, puente o terraza) alcanzable desde la altura actual. */
+export function groundAt(x: number, z: number, currentY: number, surfaces: WalkableSurface[]): number {
+  let bestY = 0;
+  for (let i = 0; i < surfaces.length; i++) {
+    const s = surfaces[i];
+    if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+    let sy = s.y;
+    if (s.rampAxis === 'z' && s.rampMinY !== undefined && s.rampMaxY !== undefined) {
+      const t = Math.min(1, Math.max(0, (z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)));
+      sy = s.rampMinY + (s.rampMaxY - s.rampMinY) * (s.rampDir === -1 ? 1 - t : t);
+    }
+    if (sy <= currentY + 1.05 && sy > bestY) bestY = sy;
+  }
+  return bestY;
+}
+
+/**
+ * Distancia a la primera pared, auto o suelo en la dirección dada (o `maxDist` si no hay nada).
+ * Usa las cajas de choque: cuesta muchísimo menos que revisar cada triángulo del mapa por bala.
+ */
+export function rayWorld(
+  o: { x: number; y: number; z: number },
+  d: { x: number; y: number; z: number },
+  maxDist: number,
+  colliders: BoxCollider[],
+): number {
+  let best = d.y < -1e-6 && o.y > 0 ? Math.min(maxDist, -o.y / d.y) : maxDist;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.tag === 'water' || c.tag === 'gloo') continue; // el agua no frena balas; Gloo se revisa aparte
+    let near = 0;
+    let far = best;
+    for (let a = 0; a < 3 && near <= far; a++) {
+      const p = a === 0 ? o.x : a === 1 ? o.y : o.z;
+      const v = a === 0 ? d.x : a === 1 ? d.y : d.z;
+      const lo = a === 0 ? c.minX : a === 1 ? c.minY : c.minZ;
+      const hi = a === 0 ? c.maxX : a === 1 ? c.maxY : c.maxZ;
+      if (Math.abs(v) < 1e-8) {
+        if (p < lo || p > hi) far = -1;
+        continue;
+      }
+      const t1 = (lo - p) / v;
+      const t2 = (hi - p) / v;
+      near = Math.max(near, Math.min(t1, t2));
+      far = Math.min(far, Math.max(t1, t2));
+    }
+    if (near <= far && near > 0 && near < best) best = near;
+  }
+  return best;
+}
+
+/** Primer objeto que ocupa ese punto, o null si está libre. */
+export function blockedBy(x: number, z: number, y: number, r: number, colliders: BoxCollider[]): BoxCollider | null {
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (y >= c.maxY - 0.15) continue;
+    if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) return c;
+  }
+  return null;
+}
+
+/**
+ * Si algo quedó metido en una pared, un auto o el agua, lo pasa al punto libre más cercano.
+ * Casi siempre sale en la primera comprobación, así que se puede llamar en cada frame.
+ */
+export function unstick(
+  p: { x: number; y: number; z: number },
+  radius: number,
+  colliders: BoxCollider[],
+  surfaces: WalkableSurface[],
+): boolean {
+  const hit = blockedBy(p.x, p.z, p.y, radius, colliders);
+  if (!hit) return false;
+  const limit = MAP_HALF_SIZE - 3;
+  for (let r = 0.1; r < 60; r += r < 1.5 ? 0.1 : 0.5) {
+    // Lejos o desde el agua se pide más espacio, para no caer en una rendija sin salida
+    const clearance = hit.tag === 'water' || r > 1.5 ? 0.9 : radius;
+    for (let a = 0; a < 16; a++) {
+      const x = p.x + Math.cos((a * Math.PI) / 8) * r;
+      const z = p.z + Math.sin((a * Math.PI) / 8) * r;
+      if (Math.abs(x) > limit || Math.abs(z) > limit) continue;
+      const y = groundAt(x, z, p.y, surfaces);
+      if (blockedBy(x, z, y, clearance, colliders)) continue;
+      p.x = x;
+      p.z = z;
+      if (p.y < y) p.y = y;
+      return true;
+    }
+  }
+  return false;
+}

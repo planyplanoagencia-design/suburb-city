@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0d1520" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>SUBURB CITY — La 20 y Chambers Online</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Lienzo 3D principal -->
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Pantalla de Lobby y Creador de Personaje -->
+      <div id="lobby-screen" class="overlay-screen">
+        <div class="lobby-layout">
+          <div class="lobby-header">
+            <div class="brand-badge">
+              <span class="brand-tag">GUAYAQUIL • SUBURBIO</span>
+              <h1>SUBURB <span>CITY</span></h1>
+              <p class="brand-sub">Sector Calle 20 y Chambers • Prototipo Web Online Ultra-Ligero</p>
+            </div>
+            <div class="header-right-tools">
+              <button id="btn-open-stats" class="stats-open-btn" type="button">📊 Pruebas</button>
+              <div id="net-status-pill" class="status-pill offline">
+                <span class="dot"></span>
+                <span id="net-status-text">Modo Local / Buscando Sala...</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="lobby-main">
+            <!-- Vista previa 3D interactiva del personaje -->
+            <div class="preview-panel">
+              <div class="preview-stage-hint">Arrastra para girar tu personaje</div>
+              <canvas id="avatar-preview-canvas"></canvas>
+              <div class="preview-name-plate">
+                <span id="preview-player-name">Jugador_20</span>
+                <span id="preview-mode-badge" class="mode-chip">EQUIPO</span>
+              </div>
+            </div>
+
+            <!-- Panel de creación y sala -->
+            <div class="creator-panel">
+              <div class="panel-section">
+                <label class="field-label" for="player-name-input">1. NOMBRE DEL PERSONAJE</label>
+                <input
+                  id="player-name-input"
+                  type="text"
+                  maxlength="16"
+                  placeholder="Ej: Santi_20, Mateo_GYE..."
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="panel-section">
+                <div class="creator-header-row">
+                  <div class="field-label">2. CREA TU PERSONAJE (REFERENCIAS DEL BARRIO)</div>
+                  <div class="preset-chips">
+                    <button id="btn-preset-boy" class="preset-chip" type="button">Estilo Chico</button>
+                    <button id="btn-preset-girl" class="preset-chip girl" type="button">Estilo Chica</button>
+                  </div>
+                </div>
+                <div class="customizer-grid">
+                  <div class="custom-group">
+                    <span>Camiseta</span>
+                    <div id="jersey-options" class="swatch-row"></div>
+                  </div>
+                  <div class="custom-group">
+                    <span>Peinado / Cabello</span>
+                    <div id="hair-options" class="swatch-row"></div>
+                  </div>
+                  <div class="custom-group">
+                    <span>Estatura &nbsp;|&nbsp; Lentes</span>
+                    <div class="dual-swatch-wrap">
+                      <div id="build-options" class="swatch-row"></div>
+                      <span class="swatch-sep"></span>
+                      <div id="glasses-options" class="swatch-row"></div>
+                    </div>
+                  </div>
+                  <div class="custom-group">
+                    <span>Tono de piel</span>
+                    <div id="skin-options" class="swatch-row"></div>
+                  </div>
+                  <div class="custom-group">
+                    <span>Pantalón / Short</span>
+                    <div id="pants-options" class="swatch-row"></div>
+                  </div>
+                  <div class="custom-group">
+                    <span>Zapatos &nbsp;|&nbsp; Mochila</span>
+                    <div class="dual-swatch-wrap">
+                      <div id="shoes-options" class="swatch-row"></div>
+                      <span class="swatch-sep"></span>
+                      <div id="pack-options" class="swatch-row"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <div class="field-label">3. MODO DE JUEGO Y SALA ONLINE</div>
+                <div class="mode-toggle-row">
+                  <button id="btn-mode-squad" class="mode-btn active" type="button">
+                    <strong>EQUIPO (ESCUADRA)</strong>
+                    <small>Juega con el barrio</small>
+                  </button>
+                  <button id="btn-mode-solo" class="mode-btn" type="button">
+                    <strong>SOLO</strong>
+                    <small>Misión individual</small>
+                  </button>
+                </div>
+
+                <div class="room-row">
+                  <div class="room-field">
+                    <label for="room-code-input">Código de sala</label>
+                    <input id="room-code-input" type="text" maxlength="12" value="BARRIO-20" />
+                  </div>
+                  <div class="room-field">
+                    <label for="sens-select">Sensibilidad táctil</label>
+                    <select id="sens-select">
+                      <option value="0.7">Baja</option>
+                      <option value="1" selected>Media</option>
+                      <option value="1.4">Alta</option>
+                      <option value="1.8">Muy alta</option>
+                    </select>
+                  </div>
+                  <div class="room-field">
+                    <label for="quality-select">Gráficos (Celular)</label>
+                    <select id="quality-select">
+                      <option value="low" selected>Ligero (Celular Básico)</option>
+                      <option value="medium">Equilibrado</option>
+                      <option value="high">Alto (PC / Gama Alta)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <button id="btn-start-match" class="start-btn" type="button">
+                LANZARSE EN PARACAÍDAS A LA 20 Y CHAMBERS ▶
+              </button>
+              <p class="controls-mini-hint">
+                PC: WASD mover • Mouse/←→ 360° • Clic Izq/F disparar • Clic Der Mira • G Pared Gloo • 1/2 Arma • E recoger/vehículo • R recargar • Q dron
+                <br />
+                Celular (Horizontal): Joystick flotante + Auto-Correr + Disparo Drag-to-Aim + Pared Gloo
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HUD en partida (Estilo Free Fire ligero) -->
+      <div id="hud-layer" class="hidden">
+        <!-- Destello rojo de daño recibido + números de daño flotantes -->
+        <div id="damage-flash" class="damage-flash"></div>
+        <div id="floating-damage-layer" class="floating-damage-layer"></div>
+
+        <!-- Barra superior izquierda: Minimapa + Misiones -->
+        <div class="hud-top-left">
+          <div class="minimap-wrap">
+            <canvas id="minimap-canvas" width="144" height="144"></canvas>
+            <div class="minimap-label">LA 20 Y CHAMBERS</div>
+          </div>
+          <div class="mission-box">
+            <div class="mission-title">MISIÓN ACTIVA</div>
+            <div id="hud-mission-text">Aterriza en la 20 y Chambers</div>
+            <div id="hud-mission-progress" class="mission-progress">Paso 1 / 4</div>
+          </div>
+        </div>
+
+        <!-- Barra superior central: Zona segura y alerta -->
+        <div class="hud-top-center">
+          <div id="hud-zone-banner" class="zone-pill">
+            <span id="hud-zone-phase">ZONA SEGURA 1</span>
+            <span id="hud-zone-timer">01:30</span>
+          </div>
+          <div id="hud-toast" class="hud-toast hidden"></div>
+        </div>
+
+        <!-- Barra superior derecha: Vivos / Bajas / FPS / Kill Feed -->
+        <div class="hud-top-right">
+          <div class="match-stats">
+            <span id="hud-alive-count">VIVOS: 12</span>
+            <span id="hud-score-count">BAJAS: 0</span>
+            <span id="hud-fps-count">60 FPS</span>
+          </div>
+          <div id="hud-squad-list" class="squad-list"></div>
+          <div id="hud-kill-feed" class="kill-feed"></div>
+          <div class="hud-top-buttons">
+            <button id="btn-fullscreen" class="mini-hud-btn" type="button">FULL</button>
+            <button id="btn-toggle-touch" class="mini-hud-btn" type="button">TÁCTIL</button>
+            <button id="btn-exit-lobby" class="mini-hud-btn" type="button">MENÚ</button>
+          </div>
+        </div>
+
+        <!-- Mira central + Hitmarker X -->
+        <div id="crosshair" class="crosshair">
+          <span class="ch-line ch-top"></span>
+          <span class="ch-line ch-bottom"></span>
+          <span class="ch-line ch-left"></span>
+          <span class="ch-line ch-right"></span>
+          <span class="ch-dot"></span>
+          <div id="hitmarker" class="hitmarker hidden"></div>
+        </div>
+
+        <!-- Botón grande para saltar del avión (estilo Free Fire) -->
+        <button id="btn-plane-jump" class="plane-jump-btn hidden" type="button">
+          SALTAR DEL AVIÓN 🪂
+        </button>
+
+        <!-- Overlay de modo Dron -->
+        <div id="drone-overlay" class="drone-overlay hidden">
+          <div class="drone-top-bar">
+            <span>DRON DE RECONOCIMIENTO • SUBURB CITY</span>
+            <span id="drone-alt">ALT: 16m</span>
+            <span>PRESIONA Q O BOTÓN DRON PARA VOLVER</span>
+          </div>
+        </div>
+
+        <!-- Prompt contextual de recolección / paracaídas -->
+        <div id="hud-action-prompt" class="action-prompt hidden">
+          <span id="hud-action-prompt-text">[E] Recoger Munición</span>
+        </div>
+
+        <!-- Panel inferior central: Vida, Escudo, Arma/Munición, Botiquín -->
+        <div class="hud-bottom-center">
+          <div class="bars-column">
+            <div class="stat-bar shield-bar">
+              <div id="hud-shield-fill" class="bar-fill" style="width: 0%"></div>
+              <span id="hud-shield-text">CHALECO 0</span>
+            </div>
+            <div class="stat-bar hp-bar">
+              <div id="hud-hp-fill" class="bar-fill" style="width: 100%"></div>
+              <span id="hud-hp-text">VIDA 100</span>
+            </div>
+          </div>
+
+          <div class="loadout-column">
+            <button id="weapon-slot-0" class="weapon-card active" type="button">
+              <div class="weapon-name">[1] M4-SUBURBIO</div>
+              <div class="ammo-count">30 / 90</div>
+            </button>
+            <button id="weapon-slot-1" class="weapon-card" type="button">
+              <div class="weapon-name">[2] VACÍO</div>
+              <div class="ammo-count">—</div>
+            </button>
+            <button id="btn-use-gloo" class="quick-item-btn gloo-btn" type="button" title="Pared Gloo (G)">
+              <span class="qi-icon">⛨</span>
+              <span id="hud-gloo-count">2</span>
+            </button>
+            <button id="btn-use-medkit" class="quick-item-btn" type="button" title="Botiquín (H)">
+              <span class="qi-icon">+</span>
+              <span id="hud-medkit-count">2</span>
+            </button>
+            <div class="bag-badge" title="Mochila">
+              <small>MOCHILA</small>
+              <strong id="hud-bag-level">Nv.1</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Ayuda rápida de controles en PC -->
+        <div id="pc-controls-hint" class="pc-controls-hint">
+          <strong>PC:</strong> WASD Mover • Mouse/←→ 360° • Clic Izq/F Disparar • Clic Der Mira • G Pared Gloo • 1/2 Arma • E Recoger/Vehículo • R Recargar • H Botiquín • Q Dron
+        </div>
+
+        <!-- Controles Táctiles Estilo Free Fire (Teléfono Horizontal / Landscape) -->
+        <div id="touch-controls" class="touch-controls">
+          <div id="touch-joystick-zone" class="joystick-zone">
+            <div id="sprint-lock-indicator" class="sprint-lock-pill">AUTO-CORRER</div>
+            <div id="touch-joystick-base" class="joystick-base">
+              <div id="touch-joystick-knob" class="joystick-knob"></div>
+            </div>
+          </div>
+
+          <button id="tbtn-fire-left" class="tbtn tbtn-fire-left" type="button">DISPARO</button>
+          <button id="tbtn-gloo" class="tbtn tbtn-gloo" type="button">GLOO 2</button>
+
+          <div id="touch-look-zone" class="look-zone"></div>
+
+          <div class="touch-actions">
+            <button id="tbtn-fire" class="tbtn tbtn-fire" type="button">DISPARO</button>
+            <button id="tbtn-aim" class="tbtn tbtn-aim" type="button">MIRA</button>
+            <button id="tbtn-jump" class="tbtn tbtn-jump" type="button">SALTO</button>
+            <button id="tbtn-crouch" class="tbtn tbtn-crouch" type="button">AGACH</button>
+            <button id="tbtn-prone" class="tbtn tbtn-prone" type="button">PECHO</button>
+            <button id="tbtn-sprint" class="tbtn tbtn-sprint" type="button">CORRER</button>
+            <button id="tbtn-loot" class="tbtn tbtn-loot" type="button">LOOT</button>
+            <button id="tbtn-reload" class="tbtn tbtn-reload" type="button">REC</button>
+            <button id="tbtn-drone" class="tbtn tbtn-drone" type="button">DRON</button>
+          </div>
+        </div>
+
+        <!-- Aviso de girar celular a horizontal -->
+        <div id="rotate-landscape-overlay" class="rotate-overlay hidden">
+          <div class="rotate-card">
+            <div class="rotate-icon">📱 ↻</div>
+            <h3>Gira tu celular en HORIZONTAL</h3>
+            <p>Suburb City se juega con dos pulgares en horizontal estilo Free Fire.</p>
+            <button id="btn-rotate-fullscreen" class="start-btn" type="button">PANTALLA COMPLETA HORIZONTAL</button>
+            <button id="btn-rotate-dismiss" class="rotate-dismiss-btn" type="button">Seguir en vertical</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pantalla de Victoria / Resumen de Misión -->
+      <div id="victory-modal" class="overlay-screen hidden">
+        <div class="victory-card">
+          <div class="victory-tag">SUBURB CITY • LA 20 Y CHAMBERS</div>
+          <h2 id="victory-title">¡BOOYAH DEL BARRIO!</h2>
+          <p id="victory-subtitle">Completaste todas las misiones en la 20 y Chambers.</p>
+          <div id="victory-stats" class="victory-stats"></div>
+          <div class="feedback-panel">
+            <div class="feedback-title">OPINAR ⭐ — AYÚDANOS A MEJORAR SUBURB CITY</div>
+            <p id="feedback-status" class="feedback-status">Toca 1 o más opciones:</p>
+            <div id="feedback-chips" class="feedback-chips"></div>
+            <a id="btn-share-wa" class="wa-share-btn" href="#" target="_blank" rel="noopener">
+              Enviar opinión por WhatsApp 💬
+            </a>
+          </div>
+          <button id="btn-play-again" class="start-btn" type="button">JUGAR OTRA PARTIDA ▶</button>
+        </div>
+      </div>
+
+      <!-- Modal de Resumen de Pruebas del Barrio -->
+      <div id="playtest-stats-modal" class="overlay-screen hidden">
+        <div class="victory-card">
+          <div class="victory-tag">TELEMETRÍA ANÓNIMA • BARRIO</div>
+          <h2>📊 PRUEBAS DEL BARRIO</h2>
+          <div id="playtest-stats-body"></div>
+          <button id="btn-close-stats" class="start-btn" type="button" style="margin-top: 14px">
+            VOLVER AL LOBBY
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

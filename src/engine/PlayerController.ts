@@ -1,0 +1,429 @@
+import * as THREE from 'three';
+import { MAP_HALF_SIZE } from '../config/constants';
+import { BoxCollider, WalkableSurface } from '../types/game';
+import { AvatarRig } from './AvatarBuilder';
+import { groundAt, unstick } from './groundSafety';
+
+export interface InputState {
+  moveX: number; // -1..1
+  moveZ: number; // -1..1 (forward positive)
+  lookDeltaX: number;
+  lookDeltaY: number;
+  sprint: boolean;
+  crouch: boolean;
+  prone: boolean;
+  aimHeld: boolean;
+  jumpPressed: boolean;
+  fireHeld: boolean;
+  interactPressed: boolean;
+  reloadPressed: boolean;
+  medkitPressed: boolean;
+  glooPressed: boolean;
+  swapWeaponPressed: boolean;
+  droneTogglePressed: boolean;
+}
+
+export class PlayerController {
+  public position = new THREE.Vector3(0, 56, 0);
+  public velocityY = 0;
+  public yaw = 0;
+  public pitch = 0.28;
+  public isGrounded = false;
+  public isInPlane = true;
+  public isFreefalling = false;
+  public isParachuting = false;
+  public isCrouching = false;
+  public isProne = false;
+  public isAiming = false;
+  public isMoving = false;
+  public isSprinting = false;
+  public droneMode = false;
+
+  private velX = 0;
+  private velZ = 0;
+  private coyoteTimer = 0;
+  private recoilPitch = 0;
+  private currentFov = 65;
+  private dronePosition = new THREE.Vector3();
+  private readonly radius = 0.42;
+
+  // Vectores pre-alocados (cero GC por frame)
+  private readonly vForward = new THREE.Vector3();
+  private readonly vRight = new THREE.Vector3();
+  private readonly vMoveDir = new THREE.Vector3();
+  private readonly vFocus = new THREE.Vector3();
+  private readonly vDesiredCam = new THREE.Vector3();
+  private readonly vLookPoint = new THREE.Vector3();
+  private readonly vDroneLook = new THREE.Vector3();
+
+  constructor(private readonly rig: AvatarRig) {}
+
+  public isAirDropping(): boolean {
+    return this.isInPlane || this.isFreefalling || this.isParachuting;
+  }
+
+  public startInPlane(planePos: THREE.Vector3): void {
+    this.position.copy(planePos);
+    this.velX = 0;
+    this.velZ = 0;
+    this.velocityY = 0;
+    this.yaw = 0;
+    this.pitch = 0.42;
+    this.isGrounded = false;
+    this.isInPlane = true;
+    this.isFreefalling = false;
+    this.isParachuting = false;
+    this.isCrouching = false;
+    this.isProne = false;
+    this.isAiming = false;
+    this.droneMode = false;
+    this.recoilPitch = 0;
+    this.rig.root.visible = false;
+  }
+
+  public jumpFromPlane(planePos: THREE.Vector3): void {
+    if (!this.isInPlane) return;
+    this.isInPlane = false;
+    this.isFreefalling = true;
+    this.isParachuting = false;
+    this.position.set(planePos.x, planePos.y - 3, planePos.z);
+    this.velocityY = -13;
+    this.rig.root.visible = true;
+    this.rig.root.position.copy(this.position);
+  }
+
+  public addRecoil(amount = 0.022): void {
+    this.recoilPitch = Math.min(0.16, this.recoilPitch + amount);
+  }
+
+  public nudgeAim(yawDelta: number, pitchDelta: number): void {
+    this.yaw += yawDelta;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + pitchDelta, -0.42, 1.08);
+  }
+
+  public toggleDrone(): boolean {
+    if (this.isAirDropping()) return false;
+    this.droneMode = !this.droneMode;
+    if (this.droneMode) {
+      this.dronePosition.set(this.position.x, this.position.y + 18, this.position.z + 10);
+    }
+    return this.droneMode;
+  }
+
+  public getDroneAltitude(): number {
+    return Math.round(this.dronePosition.y);
+  }
+
+  public updatePlaneCamera(
+    dt: number,
+    input: InputState,
+    planePos: THREE.Vector3,
+    camera: THREE.PerspectiveCamera,
+  ): void {
+    this.position.copy(planePos);
+    this.yaw -= input.lookDeltaX * 0.0038;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + input.lookDeltaY * 0.003, 0.25, 1.15);
+
+    // Cámara detrás y arriba del avión mostrando TANTO el avión como toda la ciudad de Guayaquil abajo
+    this.vForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.vDesiredCam.set(
+      planePos.x - this.vForward.x * 26,
+      planePos.y + 13 + Math.sin(this.pitch) * 5,
+      planePos.z - this.vForward.z * 26,
+    );
+    camera.position.lerp(this.vDesiredCam, Math.min(1, dt * 8));
+    camera.lookAt(planePos.x + this.vForward.x * 10, planePos.y - 16, planePos.z + this.vForward.z * 10);
+  }
+
+  public update(
+    dt: number,
+    input: InputState,
+    colliders: BoxCollider[],
+    surfaces: WalkableSurface[],
+    camera: THREE.PerspectiveCamera,
+    adsFov = 44,
+  ): void {
+    const sensMult = input.aimHeld ? (adsFov < 30 ? 0.35 : 0.56) : 1.0;
+    this.yaw -= input.lookDeltaX * 0.0046 * sensMult;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + input.lookDeltaY * 0.0036 * sensMult, -0.45, 1.1);
+    this.recoilPitch = THREE.MathUtils.damp(this.recoilPitch, 0, 12, dt);
+
+    if (this.droneMode) {
+      this.updateDroneCamera(dt, input, camera);
+      this.rig.animate({
+        dt,
+        speed: 0,
+        grounded: true,
+        crouching: this.isCrouching,
+        prone: this.isProne,
+        freefall: false,
+        parachuting: false,
+        aiming: false,
+        shooting: false,
+        leanStrafe: 0,
+        leanForward: 0,
+      });
+      return;
+    }
+
+    this.vForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.vRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+
+    this.vMoveDir
+      .set(0, 0, 0)
+      .addScaledVector(this.vForward, input.moveZ)
+      .addScaledVector(this.vRight, input.moveX);
+
+    const stick = Math.min(1, this.vMoveDir.length());
+    const hasMove = stick > 0.12; // zona muerta del pulgar
+    // Poco empuje camina despacio; desde el 80 % va a velocidad completa
+    const throttle = THREE.MathUtils.clamp((stick - 0.12) / 0.68, 0.25, 1);
+    if (hasMove) this.vMoveDir.normalize();
+
+    this.isAiming = !this.isAirDropping() && input.aimHeld;
+    this.isProne = !this.isAirDropping() && input.prone;
+    this.isCrouching = !this.isAirDropping() && !this.isProne && input.crouch;
+    this.isSprinting =
+      !this.isAirDropping() &&
+      !this.isProne &&
+      !this.isCrouching &&
+      !this.isAiming &&
+      !input.fireHeld &&
+      input.sprint &&
+      hasMove;
+
+    if (this.isFreefalling || this.isParachuting) {
+      const floorY = this.getGroundHeightAt(this.position.x, this.position.z, this.position.y, surfaces);
+
+      if (this.isFreefalling && (this.position.y - floorY <= 17.5 || input.jumpPressed)) {
+        this.isFreefalling = false;
+        this.isParachuting = true;
+      }
+
+      const glideSpeed = this.isFreefalling ? 16.5 : 11.5;
+      const targetVx = hasMove ? this.vMoveDir.x * glideSpeed : 0;
+      const targetVz = hasMove ? this.vMoveDir.z * glideSpeed : 0;
+      this.velX = THREE.MathUtils.damp(this.velX, targetVx, 5, dt);
+      this.velZ = THREE.MathUtils.damp(this.velZ, targetVz, 5, dt);
+
+      this.position.x = THREE.MathUtils.clamp(this.position.x + this.velX * dt, -MAP_HALF_SIZE + 4, MAP_HALF_SIZE - 4);
+      this.position.z = THREE.MathUtils.clamp(this.position.z + this.velZ * dt, -MAP_HALF_SIZE + 4, MAP_HALF_SIZE - 4);
+
+      const fallSpeed = this.isFreefalling ? -22.0 : -8.5;
+      this.position.y += fallSpeed * dt;
+
+      if (hasMove) {
+        const targetAngle = Math.atan2(this.vMoveDir.x, this.vMoveDir.z);
+        this.rig.root.rotation.y = this.lerpAngle(this.rig.root.rotation.y, targetAngle, dt * 7);
+      }
+
+      if (this.position.y <= floorY + 0.05) {
+        this.position.y = floorY;
+        this.isFreefalling = false;
+        this.isParachuting = false;
+        this.isGrounded = true;
+        this.velocityY = 0;
+        unstick(this.position, this.radius, colliders, surfaces); // cayó en el agua o contra una pared
+      }
+    } else {
+      const maxSpeed = this.isProne
+        ? 1.9
+        : this.isCrouching
+        ? 3.4
+        : this.isAiming
+        ? 3.5
+        : this.isSprinting
+        ? 9.0
+        : 5.6;
+
+      const targetVx = hasMove ? this.vMoveDir.x * maxSpeed * throttle : 0;
+      const targetVz = hasMove ? this.vMoveDir.z * maxSpeed * throttle : 0;
+      this.velX = THREE.MathUtils.damp(this.velX, targetVx, hasMove ? 14 : 18, dt);
+      this.velZ = THREE.MathUtils.damp(this.velZ, targetVz, hasMove ? 14 : 18, dt);
+
+      unstick(this.position, this.radius, colliders, surfaces); // roce al bajar de un techo
+
+      const nextX = THREE.MathUtils.clamp(this.position.x + this.velX * dt, -MAP_HALF_SIZE + 2, MAP_HALF_SIZE - 2);
+      const nextZ = THREE.MathUtils.clamp(this.position.z + this.velZ * dt, -MAP_HALF_SIZE + 2, MAP_HALF_SIZE - 2);
+
+      if (!this.collidesAt(nextX, this.position.z, this.position.y, colliders)) {
+        this.position.x = nextX;
+      } else {
+        this.velX = 0;
+      }
+      if (!this.collidesAt(this.position.x, nextZ, this.position.y, colliders)) {
+        this.position.z = nextZ;
+      } else {
+        this.velZ = 0;
+      }
+
+      // Altura del suelo / escalera metálica / puente / terraza de Guayaquil
+      const groundY = this.getGroundHeightAt(this.position.x, this.position.z, this.position.y, surfaces);
+
+      if (this.isGrounded) {
+        this.coyoteTimer = 0.1;
+      } else {
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      }
+
+      if (input.jumpPressed && this.coyoteTimer > 0 && !this.isProne) {
+        this.velocityY = 7.9;
+        this.isGrounded = false;
+        this.coyoteTimer = 0;
+      }
+
+      this.velocityY -= 22 * dt;
+      this.position.y += this.velocityY * dt;
+
+      if (this.position.y <= groundY) {
+        this.position.y = groundY;
+        this.velocityY = 0;
+        this.isGrounded = true;
+      } else if (this.isGrounded && this.position.y - groundY < 0.65 && this.velocityY <= 0) {
+        // Pegado suave al bajar escaleras
+        this.position.y = groundY;
+        this.velocityY = 0;
+      } else {
+        this.isGrounded = false; // salió del borde: ya no puede saltar en el aire
+      }
+
+      if (input.fireHeld || this.isAiming) {
+        const aimAngle = Math.atan2(this.vForward.x, this.vForward.z);
+        this.rig.root.rotation.y = this.lerpAngle(this.rig.root.rotation.y, aimAngle, dt * 18);
+      } else if (hasMove) {
+        const moveAngle = Math.atan2(this.vMoveDir.x, this.vMoveDir.z);
+        this.rig.root.rotation.y = this.lerpAngle(this.rig.root.rotation.y, moveAngle, dt * 12);
+      }
+    }
+
+    const horizSpeed = Math.hypot(this.velX, this.velZ);
+    this.isMoving = horizSpeed > 0.2;
+
+    this.rig.root.position.copy(this.position);
+    this.rig.animate({
+      dt,
+      speed: horizSpeed,
+      grounded: this.isGrounded,
+      crouching: this.isCrouching,
+      prone: this.isProne,
+      freefall: this.isFreefalling,
+      parachuting: this.isParachuting,
+      aiming: this.isAiming,
+      shooting: input.fireHeld,
+      leanStrafe: input.moveX,
+      leanForward: input.moveZ,
+    });
+
+    const targetFov = this.isAiming ? adsFov : this.isSprinting ? 72 : this.isFreefalling ? 75 : 65;
+    this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 11, dt);
+    if (Math.abs(camera.fov - this.currentFov) > 0.05) {
+      camera.fov = this.currentFov;
+      camera.updateProjectionMatrix();
+    }
+
+    const effectivePitch = THREE.MathUtils.clamp(this.pitch - this.recoilPitch, -0.45, 1.1);
+    const camDist = this.isFreefalling || this.isParachuting ? 7.0 : this.isAiming ? 2.35 : input.fireHeld ? 3.4 : 4.55;
+    const camHeight =
+      this.isFreefalling || this.isParachuting
+        ? 2.8
+        : this.isProne
+        ? 0.85
+        : this.isCrouching
+        ? 1.42
+        : 1.92;
+    const shoulderRight = this.isFreefalling || this.isParachuting ? 0 : this.isAiming ? 0.6 : 0.72;
+
+    this.vFocus.set(
+      this.position.x + this.vRight.x * shoulderRight,
+      this.position.y + camHeight,
+      this.position.z + this.vRight.z * shoulderRight,
+    );
+
+    const safeDist = this.resolveCameraDistance(this.vFocus, effectivePitch, camDist, colliders);
+
+    this.vDesiredCam.set(
+      this.vFocus.x - this.vForward.x * safeDist * Math.cos(effectivePitch),
+      Math.max(0.55, this.vFocus.y + Math.sin(effectivePitch) * safeDist),
+      this.vFocus.z - this.vForward.z * safeDist * Math.cos(effectivePitch),
+    );
+
+    camera.position.lerp(this.vDesiredCam, Math.min(1, dt * 18));
+    this.vLookPoint.copy(this.vFocus).addScaledVector(this.vForward, 18);
+    this.vLookPoint.y -= Math.sin(effectivePitch) * 9;
+    camera.lookAt(this.vLookPoint);
+  }
+
+  private getGroundHeightAt(x: number, z: number, currentY: number, surfaces: WalkableSurface[]): number {
+    return groundAt(x, z, currentY, surfaces);
+  }
+
+  private resolveCameraDistance(
+    focus: THREE.Vector3,
+    pitch: number,
+    maxDist: number,
+    colliders: BoxCollider[],
+  ): number {
+    const steps = 6;
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
+    for (let s = 1; s <= steps; s++) {
+      const d = (maxDist * s) / steps;
+      const cx = focus.x - this.vForward.x * d * cosP;
+      const cy = focus.y + sinP * d;
+      const cz = focus.z - this.vForward.z * d * cosP;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (
+          cx > c.minX - 0.3 &&
+          cx < c.maxX + 0.3 &&
+          cz > c.minZ - 0.3 &&
+          cz < c.maxZ + 0.3 &&
+          cy > c.minY &&
+          cy < c.maxY + 0.25
+        ) {
+          return Math.max(0.9, ((s - 1) / steps) * maxDist);
+        }
+      }
+    }
+    return maxDist;
+  }
+
+  private updateDroneCamera(dt: number, input: InputState, camera: THREE.PerspectiveCamera): void {
+    this.vForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.vRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const speed = 18;
+
+    this.dronePosition.addScaledVector(this.vForward, input.moveZ * speed * dt);
+    this.dronePosition.addScaledVector(this.vRight, input.moveX * speed * dt);
+    this.dronePosition.x = THREE.MathUtils.clamp(this.dronePosition.x, -MAP_HALF_SIZE + 5, MAP_HALF_SIZE - 5);
+    this.dronePosition.z = THREE.MathUtils.clamp(this.dronePosition.z, -MAP_HALF_SIZE + 5, MAP_HALF_SIZE - 5);
+    this.dronePosition.y = 18;
+
+    camera.position.lerp(this.dronePosition, Math.min(1, dt * 9));
+    this.vDroneLook.set(
+      this.dronePosition.x + this.vForward.x * 16,
+      0,
+      this.dronePosition.z + this.vForward.z * 16,
+    );
+    camera.lookAt(this.vDroneLook);
+  }
+
+  private collidesAt(x: number, z: number, y: number, colliders: BoxCollider[]): boolean {
+    const r = this.radius;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      // Si el jugador está caminando sobre el techo/terraza (y >= c.maxY - 0.15), NO colisiona con ese edificio!
+      if (y >= c.maxY - 0.15) continue;
+      if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private lerpAngle(a: number, b: number, t: number): number {
+    let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return a + diff * Math.min(1, t);
+  }
+}

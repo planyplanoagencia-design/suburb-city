@@ -1,0 +1,38 @@
+// Reglas para que el online sea apto para niños. Sirve igual en WebSocket y en Netlify Functions.
+const JERSEYS = ['celeste10', 'rojinegro', 'azulgrana', 'blanca', 'marino', 'amarillo_negro', 'mostaza_rayas', 'tactico', 'vino', 'fucsia', 'lila'];
+const HAIRS = ['fade', 'taper', 'curly', 'blonde', 'bangs', 'cap', 'long_wavy', 'ponytail', 'pigtails'];
+const BLOCKED = ['puta', 'puto', 'verga', 'mierda', 'marica', 'maricon', 'pendej', 'cabron', 'culo', 'pene', 'vagina', 'sexo', 'porno', 'nazi', 'fuck', 'shit', 'bitch', 'dick', 'concha', 'chucha', 'hijueput', 'malpari'];
+
+const oneOf = (v, list, def) => (list.includes(v) ? v : def);
+const hex = (v, def) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : def);
+export const num = (v, min, max, def = 0) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : def);
+
+/** Solo letras, números y _ ; sin teléfonos ni groserías */
+export function safeName(raw) {
+  const name = String(raw ?? '').normalize('NFC').replace(/[^\p{L}\p{N}_ -]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+  const flat = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/[^a-z]/g, '')
+    .replace(/vergara|penelope/g, ''); // apellido y nombre reales que chocan con la lista
+  const digits = name.replace(/\D/g, '').length;
+  if (!name || digits > 5 || BLOCKED.some((w) => flat.includes(w))) return 'Jugador';
+  return name;
+}
+
+export function safeAppearance(a) {
+  return {
+    name: safeName(a?.name),
+    jersey: oneOf(a?.jersey, JERSEYS, 'azulgrana'),
+    hair: oneOf(a?.hair, HAIRS, 'fade'),
+    build: oneOf(a?.build, ['compact', 'normal', 'tall'], 'normal'),
+    glasses: oneOf(a?.glasses, ['none', 'pink', 'dark', 'cyan'], 'none'),
+    skin: hex(a?.skin, '#d6a17c'),
+    pants: hex(a?.pants, '#1e293b'),
+    shoes: hex(a?.shoes, '#ef4444'),
+    pack: oneOf(a?.pack, ['none', 'drone_pack', 'tactical_bag'], 'none'),
+  };
+}
+
+const LABELS = ['Esquina Tienda La 20', 'Cancha del Barrio', 'Parada Chambers', 'Patio Calle 20 Sur'];
+const EVENTS = new Set(['desplegó su dron educativo', 'completó todas las misiones del barrio', ...LABELS.map((l) => `completó ${l}`)]);
+/** Solo pasan los avisos que genera el propio juego; nunca texto escrito por alguien. */
+export const safeEvent = (t) => (EVENTS.has(t) ? t : null);
