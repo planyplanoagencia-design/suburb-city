@@ -1,6 +1,7 @@
 import {
   BodyBuildId,
   CharacterAppearance,
+  FaceStyleId,
   GlassesStyleId,
   HairStyleId,
   JerseyId,
@@ -180,10 +181,36 @@ export const PACK_OPTIONS: SwatchOption<PackStyleId>[] = [
   { id: 'none', label: 'Sin Mochila', color: '#94a3b8' },
 ];
 
+export const FACE_OPTIONS: SwatchOption<FaceStyleId>[] = [
+  { id: 'sonrisa', label: '😄 Sonrisa Barrio', color: '#facc15' },
+  { id: 'serio', label: '😎 Pro Táctico', color: '#38bdf8' },
+  { id: 'estrella', label: '🤩 Súper Hype', color: '#f472b6' },
+  { id: 'guino', label: '😉 Guiño Crack', color: '#22c55e' },
+];
+
+export const HAIR_COLOR_OPTIONS: SwatchOption<string>[] = [
+  { id: '#18181b', label: 'Negro', color: '#18181b' },
+  { id: '#452617', label: 'Castaño', color: '#452617' },
+  { id: '#d97706', label: 'Rubio Dorado', color: '#d97706' },
+  { id: '#dc2626', label: 'Rojo Fuego', color: '#dc2626' },
+  { id: '#0284c7', label: 'Azul Eléctrico', color: '#0284c7' },
+  { id: '#db2777', label: 'Fucsia Neón', color: '#db2777' },
+  { id: '#e2e8f0', label: 'Plateado', color: '#e2e8f0' },
+];
+
+export interface CharacterPreset {
+  id: string;
+  label: string;
+  tag: string;
+  data: Omit<CharacterAppearance, 'name'>;
+}
+
 export const DEFAULT_APPEARANCE: CharacterAppearance = {
   name: 'Jugador_20',
   jersey: 'azulgrana',
   hair: 'bangs',
+  hairColor: '#18181b',
+  face: 'sonrisa',
   build: 'normal',
   glasses: 'none',
   skin: '#d6a17c',
@@ -195,6 +222,8 @@ export const DEFAULT_APPEARANCE: CharacterAppearance = {
 export const PRESET_BOY: Omit<CharacterAppearance, 'name'> = {
   jersey: 'amarillo_negro',
   hair: 'taper',
+  hairColor: '#18181b',
+  face: 'serio',
   build: 'tall',
   glasses: 'none',
   skin: '#bc835a',
@@ -206,6 +235,8 @@ export const PRESET_BOY: Omit<CharacterAppearance, 'name'> = {
 export const PRESET_GIRL: Omit<CharacterAppearance, 'name'> = {
   jersey: 'vino',
   hair: 'long_wavy',
+  hairColor: '#452617',
+  face: 'sonrisa',
   build: 'compact',
   glasses: 'pink',
   skin: '#d6a17c',
@@ -214,4 +245,78 @@ export const PRESET_GIRL: Omit<CharacterAppearance, 'name'> = {
   pack: 'drone_pack',
 };
 
+export const BARRIO_PRESETS: CharacterPreset[] = [
+  { id: 'boy', label: 'Chico 20', tag: 'BARRIO', data: PRESET_BOY },
+  { id: 'girl', label: 'Chica GYE', tag: 'BARRIO', data: PRESET_GIRL },
+  {
+    id: 'el10',
+    label: 'El 10',
+    tag: 'CRACK',
+    data: {
+      jersey: 'celeste10',
+      hair: 'fade',
+      hairColor: '#d97706',
+      face: 'estrella',
+      build: 'normal',
+      glasses: 'cyan',
+      skin: '#d6a17c',
+      pants: '#eab308',
+      shoes: '#f8fafc',
+      pack: 'drone_pack',
+    },
+  },
+  {
+    id: 'tactico',
+    label: 'Pro Chambers',
+    tag: 'ÉLITE',
+    data: {
+      jersey: 'tactico',
+      hair: 'cap',
+      hairColor: '#18181b',
+      face: 'serio',
+      build: 'tall',
+      glasses: 'dark',
+      skin: '#99633e',
+      pants: '#365314',
+      shoes: '#111827',
+      pack: 'tactical_bag',
+    },
+  },
+  {
+    id: 'neon',
+    label: 'Estrella Neón',
+    tag: 'PRO',
+    data: {
+      jersey: 'fucsia',
+      hair: 'ponytail',
+      hairColor: '#db2777',
+      face: 'guino',
+      build: 'normal',
+      glasses: 'pink',
+      skin: '#e8be9e',
+      pants: '#1e293b',
+      shoes: '#facc15',
+      pack: 'drone_pack',
+    },
+  },
+  {
+    id: 'callejon',
+    label: 'Leyenda 19',
+    tag: 'URBANO',
+    data: {
+      jersey: 'rojinegro',
+      hair: 'curly',
+      hairColor: '#dc2626',
+      face: 'guino',
+      build: 'compact',
+      glasses: 'dark',
+      skin: '#bc835a',
+      pants: '#1e293b',
+      shoes: '#ef4444',
+      pack: 'tactical_bag',
+    },
+  },
+];
+
 export const STORAGE_KEY_APPEARANCE = 'suburb_city_appearance_v1';
+export const STORAGE_KEY_WARDROBE = 'suburb_city_wardrobe_v1';

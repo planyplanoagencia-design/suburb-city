@@ -28,11 +28,14 @@ export type HairStyleId =
 export type BodyBuildId = 'compact' | 'normal' | 'tall';
 export type GlassesStyleId = 'none' | 'pink' | 'dark' | 'cyan';
 export type PackStyleId = 'none' | 'drone_pack' | 'tactical_bag';
+export type FaceStyleId = 'sonrisa' | 'serio' | 'estrella' | 'guino';
 
 export interface CharacterAppearance {
   name: string;
   jersey: JerseyId;
   hair: HairStyleId;
+  hairColor?: string;
+  face?: FaceStyleId;
   build: BodyBuildId;
   glasses: GlassesStyleId;
   skin: string;

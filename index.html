@@ -35,69 +35,125 @@
           </div>
 
           <div class="lobby-main">
-            <!-- Vista previa 3D interactiva del personaje -->
+            <!-- Escenario 3D Profesional estilo Free Fire / Brawl Stars -->
             <div class="preview-panel">
-              <div class="preview-stage-hint">Arrastra para girar tu personaje</div>
+              <div class="stage-top-tools">
+                <span class="preview-stage-hint">360° • Arrastra para girar</span>
+                <div class="stage-tool-btns">
+                  <button id="btn-cam-reset" class="stage-icon-btn" type="button" title="Centrar cámara">⟲</button>
+                  <button id="btn-clear-view" class="stage-icon-btn" type="button" title="Vista limpia">👁️</button>
+                </div>
+              </div>
               <canvas id="avatar-preview-canvas"></canvas>
+              <div class="emote-bar">
+                <button class="emote-btn" data-emote="wave" type="button">👋 Saludo</button>
+                <button class="emote-btn" data-emote="booyah" type="button">🏆 Booyah</button>
+                <button class="emote-btn" data-emote="tactical" type="button">🎯 Táctico</button>
+                <button class="emote-btn" data-emote="dance" type="button">🕺 Baile</button>
+              </div>
               <div class="preview-name-plate">
                 <span id="preview-player-name">Jugador_20</span>
                 <span id="preview-mode-badge" class="mode-chip">EQUIPO</span>
               </div>
             </div>
 
-            <!-- Panel de creación y sala -->
+            <!-- Panel de creación profesional con Pestañas, Rostros, Armario y Armas -->
             <div class="creator-panel">
-              <div class="panel-section">
-                <label class="field-label" for="player-name-input">1. NOMBRE DEL PERSONAJE</label>
-                <input
-                  id="player-name-input"
-                  type="text"
-                  maxlength="16"
-                  placeholder="Ej: Santi_20, Mateo_GYE..."
-                  autocomplete="off"
-                />
-              </div>
-
-              <div class="panel-section">
-                <div class="creator-header-row">
-                  <div class="field-label">2. CREA TU PERSONAJE (REFERENCIAS DEL BARRIO)</div>
-                  <div class="preset-chips">
-                    <button id="btn-preset-boy" class="preset-chip" type="button">Estilo Chico</button>
-                    <button id="btn-preset-girl" class="preset-chip girl" type="button">Estilo Chica</button>
+              <div class="panel-section name-wardrobe-row">
+                <div class="name-col">
+                  <label class="field-label" for="player-name-input">1. NOMBRE DEL PERSONAJE</label>
+                  <input
+                    id="player-name-input"
+                    type="text"
+                    maxlength="16"
+                    placeholder="Ej: Santi_20, Mateo_GYE..."
+                    autocomplete="off"
+                  />
+                </div>
+                <div class="wardrobe-col">
+                  <span class="field-label">ARMARIO (3 SLOTS)</span>
+                  <div class="wardrobe-actions">
+                    <div id="wardrobe-slots" class="wardrobe-slots"></div>
+                    <button id="btn-randomize" class="random-btn" type="button" title="Crear estilo aleatorio">🎲 Sorpréndeme</button>
                   </div>
                 </div>
-                <div class="customizer-grid">
-                  <div class="custom-group">
-                    <span>Camiseta</span>
-                    <div id="jersey-options" class="swatch-row"></div>
+              </div>
+
+              <div class="panel-section studio-customizer">
+                <div class="creator-header-row">
+                  <div class="creator-tabs" role="tablist">
+                    <button class="creator-tab-btn" data-tab="face" type="button">🧑 Rostro</button>
+                    <button class="creator-tab-btn active" data-tab="outfit" type="button">👕 Outfit</button>
+                    <button class="creator-tab-btn" data-tab="gear" type="button">🎒 Equipo</button>
+                    <button class="creator-tab-btn" data-tab="weapons" type="button">🔫 Armas</button>
                   </div>
-                  <div class="custom-group">
-                    <span>Peinado / Cabello</span>
-                    <div id="hair-options" class="swatch-row"></div>
-                  </div>
-                  <div class="custom-group">
-                    <span>Estatura &nbsp;|&nbsp; Lentes</span>
-                    <div class="dual-swatch-wrap">
-                      <div id="build-options" class="swatch-row"></div>
-                      <span class="swatch-sep"></span>
+                  <div id="preset-chips-row" class="preset-chips"></div>
+                </div>
+
+                <!-- Pestaña 1: Rostro (Zoom automático a la cara!) -->
+                <div class="creator-tab-pane hidden" data-pane="face">
+                  <div class="customizer-grid">
+                    <div class="custom-group">
+                      <span>Expresión facial</span>
+                      <div id="face-options" class="swatch-row"></div>
+                    </div>
+                    <div class="custom-group">
+                      <span>Lentes</span>
                       <div id="glasses-options" class="swatch-row"></div>
                     </div>
+                    <div class="custom-group full-span">
+                      <span>Peinado / Cabello</span>
+                      <div id="hair-options" class="swatch-row"></div>
+                    </div>
+                    <div class="custom-group">
+                      <span>Color de cabello</span>
+                      <div id="hair-color-options" class="swatch-row"></div>
+                    </div>
+                    <div class="custom-group">
+                      <span>Tono de piel</span>
+                      <div id="skin-options" class="swatch-row"></div>
+                    </div>
                   </div>
-                  <div class="custom-group">
-                    <span>Tono de piel</span>
-                    <div id="skin-options" class="swatch-row"></div>
-                  </div>
-                  <div class="custom-group">
-                    <span>Pantalón / Short</span>
-                    <div id="pants-options" class="swatch-row"></div>
-                  </div>
-                  <div class="custom-group">
-                    <span>Zapatos &nbsp;|&nbsp; Mochila</span>
-                    <div class="dual-swatch-wrap">
+                </div>
+
+                <!-- Pestaña 2: Outfit del Barrio -->
+                <div class="creator-tab-pane" data-pane="outfit">
+                  <div class="customizer-grid">
+                    <div class="custom-group full-span">
+                      <span>Camiseta del Barrio (11 estilos)</span>
+                      <div id="jersey-options" class="swatch-row"></div>
+                    </div>
+                    <div class="custom-group">
+                      <span>Pantalón / Short</span>
+                      <div id="pants-options" class="swatch-row"></div>
+                    </div>
+                    <div class="custom-group">
+                      <span>Zapatos deportivos</span>
                       <div id="shoes-options" class="swatch-row"></div>
-                      <span class="swatch-sep"></span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Pestaña 3: Equipo (Gira automáticamente a la espalda!) -->
+                <div class="creator-tab-pane hidden" data-pane="gear">
+                  <div class="customizer-grid">
+                    <div class="custom-group full-span">
+                      <span>Mochila (vista trasera automática)</span>
                       <div id="pack-options" class="swatch-row"></div>
                     </div>
+                    <div class="custom-group full-span">
+                      <span>Estatura / Complexión</span>
+                      <div id="build-options" class="swatch-row"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Pestaña 4: Arsenal 3D interactivo con sonido real -->
+                <div class="creator-tab-pane hidden" data-pane="weapons">
+                  <div id="weapon-preview-list" class="weapon-preview-list"></div>
+                  <div class="weapon-preview-footer">
+                    <div id="weapon-preview-stats" class="weapon-preview-stats"></div>
+                    <button id="btn-test-weapon" class="test-weapon-btn" type="button">🔊 Probar Disparo</button>
                   </div>
                 </div>
               </div>

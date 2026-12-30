@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { CharacterAppearance, JerseyId } from '../types/game';
 import { WeaponModel } from './WeaponModels';
 
+export type AvatarEmoteId = 'none' | 'wave' | 'booyah' | 'tactical' | 'dance';
+
 export interface AvatarAnimParams {
   dt: number;
   speed: number;
@@ -17,6 +19,7 @@ export interface AvatarAnimParams {
   velY?: number;
   jumpEdge?: boolean;
   yawDelta?: number;
+  emote?: AvatarEmoteId;
 }
 
 export interface AvatarRig {
@@ -97,9 +100,13 @@ function getGlassesColor(glasses: CharacterAppearance['glasses']): string {
  * Fila 3 (abajo, y=384):  (0,3) Paracaí. | (1,3) Franja Par | (2,3) Cuerdas     | (3,3) Cinturón
  */
 function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTexture {
+  const face = appearance.face ?? 'sonrisa';
+  const hairCol = appearance.hairColor || getHairColor(appearance.hair);
   const key = [
     appearance.jersey,
     appearance.hair,
+    hairCol,
+    face,
     appearance.skin,
     appearance.pants,
     appearance.shoes,
@@ -157,30 +164,36 @@ function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTex
   // (2,0) Piel con leve sombreado suave
   fillTile(2, 0, appearance.skin);
 
-  // (3,0) Ojo estilizado nítido (para PlaneGeometry 0.045x0.035)
+  // (3,0) Ojo estilizado nítido con expresión según face
   {
     const ox = 3 * T;
     const oy = 0;
     ctx.fillStyle = appearance.skin;
     ctx.fillRect(ox, oy, T, T);
-    // Esclerótica blanca redondeada
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
-    ctx.ellipse(ox + 64, oy + 72, 46, 36, 0, 0, Math.PI * 2);
+    ctx.ellipse(ox + 64, oy + 72, 46, face === 'estrella' ? 40 : 35, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Iris / Pupila
-    ctx.fillStyle = '#18181b';
+    ctx.fillStyle = face === 'estrella' ? '#1d4ed8' : '#18181b';
     ctx.beginPath();
-    ctx.arc(ox + 64, oy + 72, 24, 0, Math.PI * 2);
+    ctx.arc(ox + 64, oy + 72, face === 'estrella' ? 27 : 24, 0, Math.PI * 2);
     ctx.fill();
-    // Brillo ocular
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(ox + 73, oy + 62, 8, 0, Math.PI * 2);
+    ctx.arc(ox + 73, oy + 62, 9, 0, Math.PI * 2);
     ctx.fill();
-    // Ceja / pestaña superior
+    if (face === 'estrella') {
+      ctx.beginPath();
+      ctx.arc(ox + 52, oy + 82, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#111827';
-    ctx.fillRect(ox + 14, oy + 18, 100, 16);
+    ctx.save();
+    ctx.translate(ox + 64, oy + 26);
+    if (face === 'serio') ctx.rotate(0.14);
+    else if (face === 'estrella') ctx.translate(0, -6);
+    ctx.fillRect(-50, -8, 100, face === 'serio' ? 18 : 15);
+    ctx.restore();
   }
 
   // (0,1) Pantalón / Short
@@ -193,10 +206,9 @@ function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTex
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(T, T + 96, T, 32);
 
-  // (2,1) Cabello con sutil textura de mechones
-  const hairCol = getHairColor(appearance.hair);
+  // (2,1) Cabello con color personalizable + sutil textura de mechones
   fillTile(2, 1, hairCol);
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
   for (let i = 0; i < 12; i++) {
     ctx.fillRect(2 * T + i * 11, T, 3, T);
   }
@@ -213,10 +225,43 @@ function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTex
   // (1,2) Acento cyan dron / mira
   fillTile(1, 2, '#38bdf8', false);
 
-  // (2,2) Metal oscuro del arma
-  fillTile(2, 2, '#1e293b');
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(2 * T + 12, 2 * T + 20, T - 24, 18);
+  // (2,2) Boca / Expresión facial estilizada (sobre fondo piel)
+  {
+    const mx = 2 * T;
+    const my = 2 * T;
+    ctx.fillStyle = appearance.skin;
+    ctx.fillRect(mx, my, T, T);
+    ctx.strokeStyle = '#18181b';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 10;
+    if (face === 'serio') {
+      ctx.beginPath();
+      ctx.moveTo(mx + 26, my + 68);
+      ctx.quadraticCurveTo(mx + 68, my + 66, mx + 102, my + 56);
+      ctx.stroke();
+    } else if (face === 'estrella') {
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      ctx.arc(mx + 64, my + 54, 38, 0.08 * Math.PI, 0.92 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(mx + 34, my + 54, 60, 14);
+      ctx.stroke();
+    } else if (face === 'guino') {
+      ctx.beginPath();
+      ctx.moveTo(mx + 28, my + 58);
+      ctx.quadraticCurveTo(mx + 64, my + 92, mx + 102, my + 48);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(mx + 64, my + 52, 34, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
 
   // (3,2) Lentes (marco + brillo)
   const gCol = getGlassesColor(appearance.glasses);
@@ -469,7 +514,7 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   head.position.set(0, 1.62, 0.01);
   bodyGroup.add(head);
 
-  // Ojos: dos PlaneGeometry(0.045, 0.035) hijos de la cabeza (z=0.156 evita z-fighting)
+  // Ojos y boca expresiva: hijos de la cabeza (z=0.156 evita z-fighting)
   const eyeGeo = remapUV(new THREE.PlaneGeometry(0.045, 0.035), 3, 0, 0.008);
   const eyeL = new THREE.Mesh(eyeGeo, mat);
   eyeL.position.set(-0.056, 0.015, 0.156);
@@ -477,7 +522,12 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   const eyeR = new THREE.Mesh(eyeGeo, mat);
   eyeR.position.set(0.056, 0.015, 0.156);
   eyeR.rotation.y = 0.18;
-  head.add(eyeL, eyeR);
+  if (appearance.face === 'guino') {
+    eyeR.scale.y = 0.22;
+  }
+  const mouth = new THREE.Mesh(remapUV(new THREE.PlaneGeometry(0.068, 0.032), 2, 2, 0.01), mat);
+  mouth.position.set(0, -0.052, 0.156);
+  head.add(eyeL, eyeR, mouth);
 
   // Peinados / Gorra (estilizados, sin cubos pesados, usando el mismo atlas)
   attachHair(head, appearance.hair, mat);
@@ -719,6 +769,22 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
         bodyTargetY -= 0.08;
       }
 
+      // === EMOTES EN LOBBY / CELEBRACIÓN (cero allocaciones) ===
+      const emote = p.emote ?? 'none';
+      if (emote === 'wave') {
+        bodyTargetY += Math.sin(animTime * 4) * 0.025;
+        bodyTargetRoll += Math.sin(animTime * 3) * 0.06;
+      } else if (emote === 'booyah') {
+        bodyTargetY += Math.abs(Math.sin(animTime * 6.5)) * 0.18;
+        bodyTargetPitch -= 0.08;
+      } else if (emote === 'tactical') {
+        bodyTargetY -= 0.2;
+        bodyTargetPitch += 0.12;
+      } else if (emote === 'dance') {
+        bodyTargetY += Math.abs(Math.sin(animTime * 7.2)) * 0.095;
+        bodyTargetRoll += Math.sin(animTime * 3.6) * 0.14;
+      }
+
       bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, bodyTargetY, 12, dt);
       bodyGroup.rotation.x = THREE.MathUtils.damp(bodyGroup.rotation.x, bodyTargetPitch, 10, dt);
       bodyGroup.rotation.z = THREE.MathUtils.damp(bodyGroup.rotation.z, bodyTargetRoll, 10, dt);
@@ -771,6 +837,23 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
         hipTargetR = strideR;
         kneeTargetL = Math.max(0.08, (Math.cos(phase) * 0.5 + 0.5) * strideAmp * 1.15);
         kneeTargetR = Math.max(0.08, (-Math.cos(phase) * 0.5 + 0.5) * strideAmp * 1.15);
+      } else if (emote === 'booyah') {
+        const hop = Math.abs(Math.sin(animTime * 6.5));
+        hipTargetL = -0.25 * hop;
+        hipTargetR = 0.2 * hop;
+        kneeTargetL = 0.45 * hop;
+        kneeTargetR = 0.45 * hop;
+      } else if (emote === 'tactical') {
+        hipTargetL = -0.58;
+        hipTargetR = -0.45;
+        kneeTargetL = 0.72;
+        kneeTargetR = 0.58;
+      } else if (emote === 'dance') {
+        const beat = Math.sin(animTime * 7.2);
+        hipTargetL = beat * 0.35;
+        hipTargetR = -beat * 0.35;
+        kneeTargetL = Math.max(0.08, beat * 0.45 + 0.3);
+        kneeTargetR = Math.max(0.08, -beat * 0.45 + 0.3);
       } else {
         kneeTargetL = 0.06;
         kneeTargetR = 0.06;
@@ -815,6 +898,35 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
         armLZ = -0.25;
         elbRX = -0.32;
         elbLX = -0.32;
+      } else if (emote === 'wave') {
+        armLX = -2.45;
+        armLZ = -0.35 + Math.sin(animTime * 11) * 0.38;
+        elbLX = -0.45 + Math.sin(animTime * 11) * 0.2;
+        armRX = -0.32;
+        elbRX = -0.55;
+      } else if (emote === 'booyah') {
+        const pump = Math.sin(animTime * 13) * 0.24;
+        armLX = -2.65 + pump;
+        armLZ = -0.32;
+        elbLX = -0.3;
+        armRX = -2.55 - pump;
+        armRZ = 0.32;
+        elbRX = -0.35;
+      } else if (emote === 'tactical') {
+        armRX = -1.18;
+        armRZ = -0.08;
+        elbRX = -0.35;
+        armLX = -0.92;
+        armLZ = 0.42;
+        elbLX = -0.95;
+      } else if (emote === 'dance') {
+        const groove = Math.sin(animTime * 7.2);
+        armLX = -0.95 + groove * 0.65;
+        armLZ = -0.45 - Math.abs(groove) * 0.25;
+        elbLX = -0.95;
+        armRX = -0.95 - groove * 0.65;
+        armRZ = 0.45 + Math.abs(groove) * 0.25;
+        elbRX = -0.95;
       } else if (grounded && speed > 0.15) {
         const runBend = Math.min(1, speed / 7.5);
         armRX = strideL * 0.72;
