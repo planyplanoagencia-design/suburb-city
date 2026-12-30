@@ -677,7 +677,8 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
         bodyTargetPitch += 0.16 * crouchBlend;
       }
       if (proneBlend > 0.001) {
-        bodyTargetY -= 0.72 * proneBlend;
+        // Pivote de bodyGroup está en los pies (y=0); al inclinar +1.28 rad hacia adelante, elevar +0.24m mantiene el cuerpo sobre el suelo sin hundirse
+        bodyTargetY += 0.24 * proneBlend;
         bodyTargetPitch += 1.28 * proneBlend;
         bodyTargetRoll += 0.04 * proneBlend;
       }
@@ -827,8 +828,8 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
       elbowR.rotation.x = THREE.MathUtils.damp(elbowR.rotation.x, elbRX, 18, dt);
       elbowL.rotation.x = THREE.MathUtils.damp(elbowL.rotation.x, elbLX, 18, dt);
 
-      // Compensación de orientación del blaster: apunta siempre al frente
-      blasterGroup.rotation.x = -(rightArm.rotation.x + elbowR.rotation.x);
+      // Compensación de orientación del blaster: apunta siempre al frente (incluyendo prone y sprint lean)
+      blasterGroup.rotation.x = -(bodyGroup.rotation.x + rightArm.rotation.x + elbowR.rotation.x);
     },
   };
 }
