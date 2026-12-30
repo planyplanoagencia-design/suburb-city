@@ -3,6 +3,7 @@ import { MAP_HALF_SIZE } from '../config/constants';
 import { BoxCollider, WalkableSurface } from '../types/game';
 import { AvatarRig } from './AvatarBuilder';
 import { groundAt, unstick } from './groundSafety';
+import { MovementFeel } from './MovementFeel';
 
 export interface InputState {
   moveX: number; // -1..1
@@ -21,6 +22,9 @@ export interface InputState {
   glooPressed: boolean;
   swapWeaponPressed: boolean;
   droneTogglePressed: boolean;
+  throwHeld?: boolean;
+  throwRelease?: boolean;
+  cycleThrowablePressed?: boolean;
 }
 
 export class PlayerController {
@@ -37,19 +41,25 @@ export class PlayerController {
   public isAiming = false;
   public isMoving = false;
   public isSprinting = false;
+  public isSliding = false;
   public droneMode = false;
 
   private velX = 0;
   private velZ = 0;
   private coyoteTimer = 0;
   private recoilPitch = 0;
+  private extRecoilPitch = 0;
+  private extRecoilYaw = 0;
   private currentFov = 65;
+  private readonly movementFeel = new MovementFeel();
   private dronePosition = new THREE.Vector3();
   private readonly radius = 0.42;
 
   // Vectores pre-alocados (cero GC por frame)
   private readonly vForward = new THREE.Vector3();
   private readonly vRight = new THREE.Vector3();
+  private readonly vCamForward = new THREE.Vector3();
+  private readonly vCamRight = new THREE.Vector3();
   private readonly vMoveDir = new THREE.Vector3();
   private readonly vFocus = new THREE.Vector3();
   private readonly vDesiredCam = new THREE.Vector3();
@@ -80,8 +90,12 @@ export class PlayerController {
     this.isCrouching = false;
     this.isProne = false;
     this.isAiming = false;
+    this.isSliding = false;
     this.droneMode = false;
     this.recoilPitch = 0;
+    this.extRecoilPitch = 0;
+    this.extRecoilYaw = 0;
+    this.movementFeel.reset();
     this.rig.root.visible = false;
   }
 
@@ -98,6 +112,12 @@ export class PlayerController {
 
   public addRecoil(amount = 0.022): void {
     this.recoilPitch = Math.min(0.16, this.recoilPitch + amount);
+  }
+
+  /** Offset temporal de WeaponHandling (en radianes) sin mover la mira base del jugador. */
+  public setExternalRecoil(pitchRad: number, yawRad: number): void {
+    this.extRecoilPitch = pitchRad;
+    this.extRecoilYaw = yawRad;
   }
 
   public nudgeAim(yawDelta: number, pitchDelta: number): void {
@@ -235,7 +255,26 @@ export class PlayerController {
         unstick(this.position, this.radius, colliders, surfaces); // cayó en el agua o contra una pared
       }
     } else {
-      const maxSpeed = this.isProne
+      const prevSpeed = Math.hypot(this.velX, this.velZ);
+      const wasSprintingBeforeCrouch =
+        !this.isProne && !this.isAiming && !input.fireHeld && input.sprint && hasMove && prevSpeed > 5.8;
+
+      this.movementFeel.update(dt, {
+        speed: prevSpeed,
+        grounded: this.isGrounded,
+        sprinting: this.isSprinting || wasSprintingBeforeCrouch,
+        crouchPressed: input.crouch,
+        strafe: input.moveX,
+        velocityY: this.velocityY,
+      });
+      this.isSliding = this.movementFeel.out.sliding;
+      if (this.isSliding) {
+        this.isCrouching = true;
+      }
+
+      const baseSpeed = this.isSliding
+        ? 9.0
+        : this.isProne
         ? 1.9
         : this.isCrouching
         ? 3.4
@@ -244,6 +283,7 @@ export class PlayerController {
         : this.isSprinting
         ? 9.0
         : 5.6;
+      const maxSpeed = baseSpeed * this.movementFeel.out.speedMultiplier;
 
       const targetVx = hasMove ? this.vMoveDir.x * maxSpeed * throttle : 0;
       const targetVz = hasMove ? this.vMoveDir.z * maxSpeed * throttle : 0;
@@ -328,14 +368,18 @@ export class PlayerController {
       yawDelta,
     });
 
-    const targetFov = this.isAiming ? adsFov : this.isSprinting ? 72 : this.isFreefalling ? 75 : 65;
+    const targetFov = this.isAiming ? adsFov : this.isSliding ? 74 : this.isSprinting ? 72 : this.isFreefalling ? 75 : 65;
     this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 11, dt);
     if (Math.abs(camera.fov - this.currentFov) > 0.05) {
       camera.fov = this.currentFov;
       camera.updateProjectionMatrix();
     }
 
-    const effectivePitch = THREE.MathUtils.clamp(this.pitch - this.recoilPitch, -0.45, 1.1);
+    const effectiveYaw = this.yaw - this.extRecoilYaw;
+    const effectivePitch = THREE.MathUtils.clamp(this.pitch - (this.recoilPitch + this.extRecoilPitch), -0.45, 1.1);
+    this.vCamForward.set(-Math.sin(effectiveYaw), 0, -Math.cos(effectiveYaw));
+    this.vCamRight.set(Math.cos(effectiveYaw), 0, -Math.sin(effectiveYaw));
+
     const camDist = this.isFreefalling || this.isParachuting ? 7.0 : this.isAiming ? 2.35 : input.fireHeld ? 3.4 : 4.55;
     const baseHead = this.rig.cameraHeadOffset ?? 1.72;
     const camHeight =
@@ -347,25 +391,29 @@ export class PlayerController {
         ? 1.42
         : baseHead;
     const shoulderRight = this.isFreefalling || this.isParachuting ? 0 : this.isAiming ? 0.6 : 0.72;
+    const feelCamY = this.isAirDropping() ? 0 : this.movementFeel.out.cameraY;
 
     this.vFocus.set(
-      this.position.x + this.vRight.x * shoulderRight,
-      this.position.y + camHeight,
-      this.position.z + this.vRight.z * shoulderRight,
+      this.position.x + this.vCamRight.x * shoulderRight,
+      this.position.y + camHeight + feelCamY,
+      this.position.z + this.vCamRight.z * shoulderRight,
     );
 
-    const safeDist = this.resolveCameraDistance(this.vFocus, effectivePitch, camDist, colliders);
+    const safeDist = this.resolveCameraDistance(this.vFocus, effectivePitch, camDist, colliders, this.vCamForward);
 
     this.vDesiredCam.set(
-      this.vFocus.x - this.vForward.x * safeDist * Math.cos(effectivePitch),
+      this.vFocus.x - this.vCamForward.x * safeDist * Math.cos(effectivePitch),
       Math.max(0.55, this.vFocus.y + Math.sin(effectivePitch) * safeDist),
-      this.vFocus.z - this.vForward.z * safeDist * Math.cos(effectivePitch),
+      this.vFocus.z - this.vCamForward.z * safeDist * Math.cos(effectivePitch),
     );
 
     camera.position.lerp(this.vDesiredCam, Math.min(1, dt * 18));
-    this.vLookPoint.copy(this.vFocus).addScaledVector(this.vForward, 18);
+    this.vLookPoint.copy(this.vFocus).addScaledVector(this.vCamForward, 18);
     this.vLookPoint.y -= Math.sin(effectivePitch) * 9;
     camera.lookAt(this.vLookPoint);
+    if (!this.isAirDropping() && Math.abs(this.movementFeel.out.cameraRoll) > 1e-4) {
+      camera.rotateZ(this.movementFeel.out.cameraRoll);
+    }
   }
 
   private getGroundHeightAt(x: number, z: number, currentY: number, surfaces: WalkableSurface[]): number {
@@ -377,15 +425,16 @@ export class PlayerController {
     pitch: number,
     maxDist: number,
     colliders: BoxCollider[],
+    forward: THREE.Vector3 = this.vForward,
   ): number {
     const steps = 6;
     const cosP = Math.cos(pitch);
     const sinP = Math.sin(pitch);
     for (let s = 1; s <= steps; s++) {
       const d = (maxDist * s) / steps;
-      const cx = focus.x - this.vForward.x * d * cosP;
+      const cx = focus.x - forward.x * d * cosP;
       const cy = focus.y + sinP * d;
-      const cz = focus.z - this.vForward.z * d * cosP;
+      const cz = focus.z - forward.z * d * cosP;
       for (let i = 0; i < colliders.length; i++) {
         const c = colliders[i];
         if (

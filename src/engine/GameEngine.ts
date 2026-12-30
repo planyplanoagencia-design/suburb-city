@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { WEAPONS } from '../config/constants';
-import { LootItem, MatchSettings, PlayerInventory, PlayerVitals, RemotePlayerState } from '../types/game';
+import { LootItem, MatchSettings, PlayerInventory, PlayerVitals, RemotePlayerState, ThrowableType } from '../types/game';
 import { AvatarRig, buildAvatar, createFakeShadow, disposeAvatarCaches } from './AvatarBuilder';
 import { BotEntity, BotFireEvent, BotManager, RemoteTarget } from './BotManager';
 import { GlooWallSystem } from './GlooWallSystem';
 import { rayWorld } from './groundSafety';
+import { ImpactFX } from './ImpactFX';
 import { LootSystem } from './LootSystem';
 import { disposeTree, mergeStatic } from './mergeStatic';
 import { MissionSafeZone } from './MissionSafeZone';
@@ -12,7 +13,9 @@ import { PlayerController } from './PlayerController';
 import { getSkyGradientTexture } from './ProceduralTextures';
 import { soundFX } from './SoundFX';
 import { buildSuburbMap, MapBuildResult } from './SuburbMapBuilder';
+import { ThrowEvent, ThrowableSystem } from './ThrowableSystem';
 import { VehicleSystem } from './VehicleSystem';
+import { Stance, WeaponHandling } from './WeaponHandling';
 import { MatchMessage, MultiplayerClient } from '../net/MultiplayerClient';
 import { HudUI } from '../ui/HudUI';
 import { MinimapUI } from '../ui/MinimapUI';
@@ -30,8 +33,21 @@ export class GameEngine {
   private glooSystem = new GlooWallSystem();
   private botManager = new BotManager();
   private vehicleSystem = new VehicleSystem();
+  private weaponHandling = new WeaponHandling();
+  private throwables = new ThrowableSystem();
+  private impactFX = new ImpactFX();
   private controls: TouchControls;
   private minimap = new MinimapUI();
+  private wasSliding = false;
+  private readonly isSmokeBetweenBound = (a: THREE.Vector3, b: THREE.Vector3) => this.throwables.isSmokeBetween(a, b);
+  private readonly stance: Stance = {
+    aiming: false,
+    crouching: false,
+    prone: false,
+    moving: false,
+    sprinting: false,
+    airborne: false,
+  };
 
   // Avión de salto estilo Free Fire
   private planeGroup: THREE.Group;
@@ -76,8 +92,6 @@ export class GameEngine {
   private fpsAccum = 0;
   private fpsSamples = 0;
 
-  private hitSpark: THREE.Mesh;
-  private hitSparkTimer = 0;
   private bolts: Array<{ mesh: THREE.Mesh; vel: THREE.Vector3; life: number }> = [];
   private freeBolts: THREE.Mesh[] = [];
   private readonly boltGeo = new THREE.SphereGeometry(0.11, 5, 5);
@@ -86,6 +100,14 @@ export class GameEngine {
   private readonly vProj = new THREE.Vector3();
   private readonly vFrom = new THREE.Vector3();
   private readonly vTo = new THREE.Vector3();
+  private readonly vRight = new THREE.Vector3();
+  private readonly vStart = new THREE.Vector3();
+  private readonly vEnd = new THREE.Vector3();
+  private readonly vLastEnd = new THREE.Vector3();
+  private readonly vShotDir = new THREE.Vector3();
+  private readonly vThrowOrigin = new THREE.Vector3();
+  private readonly vBurstPos = new THREE.Vector3();
+  private readonly vNdc = new THREE.Vector2();
 
   private vitals: PlayerVitals = { hp: 100, maxHp: 100, shield: 35, maxShield: 100 };
   private inv: PlayerInventory = {
@@ -96,6 +118,8 @@ export class GameEngine {
     glooWalls: 2,
     bagLevel: 1,
     maxAmmoCapacity: 140,
+    throwables: { globo: 3, pintura: 2, humo: 2 },
+    activeThrowable: 'globo',
   };
 
   constructor(
@@ -148,6 +172,8 @@ export class GameEngine {
     this.scene.add(this.glooSystem.group);
     this.scene.add(this.botManager.group);
     this.scene.add(this.vehicleSystem.group);
+    this.scene.add(this.throwables.group);
+    this.scene.add(this.impactFX.group);
     this.minimap.setMapData(this.mapData.buildingsForMinimap, this.mapData.pois);
 
     // Construir avión táctico de despliegue
@@ -158,13 +184,6 @@ export class GameEngine {
     this.planeGroup.visible = false;
     this.scene.add(this.planeGroup);
 
-    this.hitSpark = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 6, 6),
-      new THREE.MeshBasicMaterial({ color: '#facc15' }),
-    );
-    this.hitSpark.visible = false;
-    this.scene.add(this.hitSpark);
-
     this.controls = new TouchControls(this.canvas);
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -173,6 +192,7 @@ export class GameEngine {
   public selectWeaponSlot(slot: 0 | 1): void {
     if (!this.inv.slots[slot]) return;
     this.inv.activeSlot = slot;
+    this.weaponHandling.setWeapon(this.inv.slots[slot]!.def);
     soundFX.playReload();
     this.hud.showToast(`Equipado: ${this.inv.slots[slot]!.def.name}`, 1.3);
   }
@@ -212,7 +232,13 @@ export class GameEngine {
       glooWalls: 2,
       bagLevel: 1,
       maxAmmoCapacity: 140,
+      throwables: { globo: 3, pintura: 2, humo: 2 },
+      activeThrowable: 'globo',
     };
+    this.weaponHandling.setWeapon(WEAPONS.m4_suburbio);
+    this.throwables.reset();
+    this.impactFX.reset();
+    this.wasSliding = false;
 
     this.kills = 0;
     this.headshots = 0;
@@ -268,7 +294,19 @@ export class GameEngine {
       this.scene.remove(this.fakeShadow);
       disposeTree(this.fakeShadow);
     }
+    this.weaponHandling.reset();
+    this.throwables.reset();
+    this.impactFX.reset();
     disposeAvatarCaches();
+  }
+
+  public dispose(): void {
+    this.stopMatch();
+    this.throwables.dispose();
+    this.impactFX.dispose();
+    this.boltGeo.dispose();
+    for (const m of this.boltMats.values()) m.dispose();
+    this.boltMats.clear();
   }
 
   /** Sin servidor en tiempo real, la partida sigue completa en este celular. */
@@ -456,6 +494,7 @@ export class GameEngine {
       this.mapData.colliders,
       this.mapData.surfaces,
       others,
+      this.isSmokeBetweenBound,
     );
     for (const bf of fires) {
       this.spawnBolt(bf.from, bf.to, '#fb7185');
@@ -603,6 +642,16 @@ export class GameEngine {
       }
     } else if (!this.controller.isInPlane) {
       const activeDef = this.getActiveWeaponSlot().def;
+      this.stance.aiming = this.controller.isAiming;
+      this.stance.crouching = this.controller.isCrouching;
+      this.stance.prone = this.controller.isProne;
+      this.stance.moving = this.controller.isMoving;
+      this.stance.sprinting = this.controller.isSprinting;
+      this.stance.airborne = this.controller.isAirborne;
+      this.weaponHandling.update(dt, this.stance);
+      this.controller.setExternalRecoil(this.weaponHandling.recoil.pitch, this.weaponHandling.recoil.yaw);
+      this.hud.setCrosshairGap(this.weaponHandling.getCrosshairGap());
+
       this.controller.update(
         dt,
         input,
@@ -612,12 +661,21 @@ export class GameEngine {
         activeDef.adsFov,
       );
 
+      // Sonido de deslizamiento y salida limpia de crouch al terminar el slide
+      if (this.controller.isSliding && !this.wasSliding) {
+        soundFX.playSlide();
+      } else if (!this.controller.isSliding && this.wasSliding) {
+        this.controls.clearCrouch();
+      }
+      this.wasSliding = this.controller.isSliding;
+
       // Asistencia suave de apuntado estilo Free Fire (Aim Assist) al disparar o usar Mira
       if ((input.aimHeld || input.fireHeld) && !this.controller.isAirDropping() && !this.controller.droneMode) {
         const target = this.botManager.findAimAssistTarget(
           this.camera,
           input.aimHeld ? 0.095 : 0.075,
           this.mapData.colliders,
+          this.isSmokeBetweenBound,
         );
         if (target) this.pullAim(target, dt);
       }
@@ -668,8 +726,10 @@ export class GameEngine {
 
     if (input.interactPressed && !drivingVeh && !airDropping) {
       if (nearestLoot) {
+        const wasWeapon = nearestLoot.type === 'weapon';
         const msg = this.lootSystem.collect(nearestLoot.id, this.inv, this.vitals);
         if (msg) {
+          if (wasWeapon) this.weaponHandling.setWeapon(this.getActiveWeaponSlot().def);
           this.shareLoot(nearestLoot.id);
           this.missionZone.notifyLootCollected();
           soundFX.playLoot();
@@ -707,16 +767,50 @@ export class GameEngine {
 
     if (input.reloadPressed) this.handleReload();
     if (input.medkitPressed) this.handleMedkit();
+    if (input.cycleThrowablePressed) this.cycleThrowable();
+
+    // Lanzables de barrio (Globo de agua, Pintura, Humo) con arco de puntería
+    const canThrow = !airDropping && !drivingVeh && !this.controller.droneMode;
+    const activeKind = this.inv.activeThrowable;
+    const activeCount = this.inv.throwables[activeKind];
+    this.vThrowOrigin.set(
+      this.controller.position.x + Math.cos(this.controller.yaw) * 0.32,
+      this.controller.position.y + (this.controller.isCrouching ? 1.15 : 1.52),
+      this.controller.position.z - Math.sin(this.controller.yaw) * 0.32,
+    );
+    this.throwables.updatePreview(
+      Boolean(canThrow && input.throwHeld && activeCount > 0),
+      activeKind,
+      this.vThrowOrigin,
+      this.controller.yaw,
+      this.controller.pitch,
+      this.mapData.colliders,
+      this.mapData.surfaces,
+    );
+    if (canThrow && input.throwRelease) {
+      if (activeCount > 0) {
+        this.inv.throwables[activeKind] = activeCount - 1;
+        this.throwables.throwItem(
+          activeKind,
+          this.vThrowOrigin,
+          this.controller.yaw,
+          this.controller.pitch,
+          this.net.getLocalId(),
+        );
+        soundFX.playThrow();
+        if (this.inv.throwables[activeKind] === 0) this.pickNextAvailableThrowable();
+      } else {
+        this.hud.showToast('Sin lanzables • Recoge cajas Gloo o Mochilas', 1.6);
+      }
+    }
 
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
     if (input.fireHeld && this.fireCooldown <= 0 && !airDropping && !this.controller.droneMode && !drivingVeh) {
       this.handleFire();
     }
 
-    if (this.hitSparkTimer > 0) {
-      this.hitSparkTimer -= dt;
-      if (this.hitSparkTimer <= 0) this.hitSpark.visible = false;
-    }
+    this.throwables.update(dt, this.mapData.colliders, this.mapData.surfaces, this.onThrowEvent);
+    this.impactFX.update(dt);
 
     // Actualizar proyectiles luminosos en vuelo
     for (let i = this.bolts.length - 1; i >= 0; i--) {
@@ -944,6 +1038,77 @@ export class GameEngine {
     this.hud.showToast('¡Botiquín aplicado! +55 Vida', 1.8);
   }
 
+  private cycleThrowable(): void {
+    const order: readonly ThrowableType[] = ['globo', 'pintura', 'humo'];
+    const idx = order.indexOf(this.inv.activeThrowable);
+    const next = order[(idx + 1) % order.length];
+    this.inv.activeThrowable = next;
+    const labels: Record<ThrowableType, string> = {
+      globo: '🎈 Globo de Agua',
+      pintura: '🎨 Bomba de Pintura',
+      humo: '💨 Granada de Humo',
+    };
+    this.hud.showToast(`Equipado: ${labels[next]} (${this.inv.throwables[next]})`, 1.4);
+  }
+
+  private pickNextAvailableThrowable(): void {
+    const order: readonly ThrowableType[] = ['globo', 'pintura', 'humo'];
+    for (const k of order) {
+      if (this.inv.throwables[k] > 0) {
+        this.inv.activeThrowable = k;
+        return;
+      }
+    }
+  }
+
+  private readonly onThrowEvent = (ev: ThrowEvent): void => {
+    this.vBurstPos.set(ev.x, ev.y, ev.z);
+    this.impactFX.burst(this.vBurstPos, ev.kind);
+
+    if (ev.kind === 'humo') {
+      soundFX.playSmoke();
+      this.hud.showToast('💨 ¡Cortina de humo! Los bots no te ven detrás', 2.0);
+      return;
+    }
+
+    soundFX.playSplash(ev.kind === 'pintura');
+    if (ev.maxDamage <= 0) return;
+
+    const weaponLabel = ev.kind === 'globo' ? 'Globo de Agua' : 'Bomba Pintura';
+    const rSq = ev.radius * ev.radius;
+    const aliveBots = this.botManager.getAliveBots();
+
+    for (let i = 0; i < aliveBots.length; i++) {
+      const bot = aliveBots[i];
+      if (bot.isAlly) continue;
+      const dx = bot.pos.x - ev.x;
+      const dy = bot.pos.y + 0.9 - ev.y;
+      const dz = bot.pos.z - ev.z;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq > rSq) continue;
+
+      const ratio = 1 - Math.sqrt(dSq) / ev.radius;
+      const dmg = Math.round(ev.kind === 'globo' ? ev.maxDamage * (0.65 + 0.35 * ratio) : ev.maxDamage * (0.35 + 0.65 * ratio));
+      const botIndex = this.botManager.indexOf(bot.id);
+
+      if (this.shared && botIndex >= 0) {
+        this.net.sendMatch({ type: 'hit', i: botIndex, dmg, head: false, w: ev.kind });
+      }
+      const res = this.shared ? { bot, eliminated: false } : this.botManager.damageBot(bot.id, dmg);
+      if (res) {
+        this.damageDealt += dmg;
+        soundFX.playHit(false);
+        this.hud.triggerHitmarker(false);
+        this.vEnd.set(bot.pos.x, bot.pos.y + 1.35, bot.pos.z);
+        this.projectDamageNumber(this.vEnd, dmg, false);
+        this.impactFX.impact(this.vEnd, 'player');
+        if (res.eliminated) {
+          this.onBotDown(res.bot, false, weaponLabel, this.settings!.appearance.name, true);
+        }
+      }
+    }
+  };
+
   private handleFire(): void {
     const slot = this.getActiveWeaponSlot();
     if (slot.magAmmo <= 0) {
@@ -955,65 +1120,74 @@ export class GameEngine {
     const w = slot.def;
     slot.magAmmo -= 1;
     this.fireCooldown = w.fireRate;
-    this.controller!.addRecoil(this.controller!.isAiming ? w.recoil * 0.55 : w.recoil);
+
+    this.stance.aiming = this.controller!.isAiming;
+    this.stance.crouching = this.controller!.isCrouching;
+    this.stance.prone = this.controller!.isProne;
+    this.stance.moving = this.controller!.isMoving;
+    this.stance.sprinting = this.controller!.isSprinting;
+    this.stance.airborne = this.controller!.isAirborne;
+    this.weaponHandling.onShot(this.stance);
     soundFX.playShot(w.category);
 
-    const rightVec = new THREE.Vector3(Math.cos(this.controller!.yaw), 0, -Math.sin(this.controller!.yaw));
-    const start = this.controller!.position
-      .clone()
-      .add(new THREE.Vector3(0, this.controller!.isProne ? 0.55 : this.controller!.isCrouching ? 1.05 : 1.38, 0))
-      .addScaledVector(rightVec, 0.34);
+    this.vRight.set(Math.cos(this.controller!.yaw), 0, -Math.sin(this.controller!.yaw));
+    this.vStart.set(
+      this.controller!.position.x + this.vRight.x * 0.34,
+      this.controller!.position.y + (this.controller!.isProne ? 0.55 : this.controller!.isCrouching ? 1.05 : 1.38),
+      this.controller!.position.z + this.vRight.z * 0.34,
+    );
+    this.camera.getWorldDirection(this.vShotDir);
+    this.impactFX.muzzle(this.vStart, w.color, this.vShotDir);
 
     const botTargets = this.botManager.getEnemyHitObjects();
     const missionTargets = this.missionZone.getHitMeshes();
     const glooTargets = this.glooSystem.getHitObjects();
 
-    const spreadMult = this.controller!.isAiming ? 0.35 : 1.0;
+    const effectiveSpread = this.weaponHandling.getSpread(this.stance);
     const sharedHits = new Map<number, { dmg: number; head: boolean }>();
-    let lastEnd = start;
+    this.vLastEnd.copy(this.vStart);
 
     for (let p = 0; p < w.pellets; p++) {
-      const sx = (Math.random() - 0.5) * w.spread * spreadMult;
-      const sy = (Math.random() - 0.5) * w.spread * spreadMult;
-      this.raycaster.setFromCamera(new THREE.Vector2(sx, sy), this.camera);
+      this.vNdc.set((Math.random() - 0.5) * effectiveSpread, (Math.random() - 0.5) * effectiveSpread);
+      this.raycaster.setFromCamera(this.vNdc, this.camera);
 
       const botHits = this.raycaster.intersectObjects(botTargets, false);
       const missionHits = this.raycaster.intersectObjects(missionTargets, false);
       const glooHits = this.raycaster.intersectObjects(glooTargets, true);
 
+      const ray = this.raycaster.ray;
       let bestDist = w.range;
-      let end = this.raycaster.ray.origin.clone().addScaledVector(this.raycaster.ray.direction, w.range);
+      this.vEnd.copy(ray.origin).addScaledVector(ray.direction, w.range);
       let hitKind: 'none' | 'world' | 'gloo' | 'mission' | 'bot' = 'none';
       let bestObj: THREE.Object3D | null = null;
 
-      const ray = this.raycaster.ray;
       const worldDist = rayWorld(ray.origin, ray.direction, w.range, this.mapData.colliders);
       if (worldDist < bestDist) {
         bestDist = worldDist;
-        end = ray.origin.clone().addScaledVector(ray.direction, worldDist);
+        this.vEnd.copy(ray.origin).addScaledVector(ray.direction, worldDist);
         hitKind = 'world';
       }
       if (glooHits.length > 0 && glooHits[0].distance < bestDist) {
         bestDist = glooHits[0].distance;
-        end = glooHits[0].point.clone();
+        this.vEnd.copy(glooHits[0].point);
         hitKind = 'gloo';
         bestObj = glooHits[0].object;
       }
       if (missionHits.length > 0 && missionHits[0].distance < bestDist + 0.6) {
         bestDist = missionHits[0].distance;
-        end = missionHits[0].point.clone();
+        this.vEnd.copy(missionHits[0].point);
         hitKind = 'mission';
         bestObj = missionHits[0].object;
       }
       if (botHits.length > 0 && botHits[0].distance < bestDist + 0.4) {
         bestDist = botHits[0].distance;
-        end = botHits[0].point.clone();
+        this.vEnd.copy(botHits[0].point);
         hitKind = 'bot';
         bestObj = botHits[0].object;
       }
 
-      this.spawnBolt(start, end, w.color);
-      lastEnd = end;
+      this.spawnBolt(this.vStart, this.vEnd, w.color);
+      this.vLastEnd.copy(this.vEnd);
 
       if (hitKind === 'bot' && bestObj) {
         const botId = bestObj.userData?.botId as string;
@@ -1021,7 +1195,6 @@ export class GameEngine {
         const dmg = isHead ? w.headshotDamage : w.damage;
         const index = this.botManager.indexOf(botId);
         if (this.shared) {
-          // La vida la descuenta el servidor, que avisa a todos quién lo eliminó
           const h = sharedHits.get(index) ?? { dmg: 0, head: false };
           h.dmg += dmg;
           h.head = h.head || isHead;
@@ -1034,12 +1207,13 @@ export class GameEngine {
           this.damageDealt += dmg;
           soundFX.playHit(isHead);
           this.hud.triggerHitmarker(isHead);
-          this.projectDamageNumber(end, dmg, isHead);
+          this.projectDamageNumber(this.vEnd, dmg, isHead);
 
           if (res.eliminated) {
             this.onBotDown(res.bot, isHead, w.name, this.settings!.appearance.name, true);
           }
         }
+        this.impactFX.impact(this.vEnd, 'player');
       } else if (hitKind === 'mission' && bestObj) {
         const targetId = bestObj.userData?.missionTargetId as string | undefined;
         if (targetId) {
@@ -1049,23 +1223,21 @@ export class GameEngine {
             this.hud.showToast(`¡Objetivo completado: ${done.label}!`, 2.4);
           }
         }
+        this.impactFX.impact(this.vEnd, 'gloo');
       } else if (hitKind === 'gloo' && bestObj) {
         const glooId = bestObj.userData?.glooId as string | undefined;
         if (glooId) {
           this.glooSystem.damageWall(glooId, w.damage, this.mapData.colliders);
           if (this.shared) this.net.sendMatch({ type: 'gloo_hit', id: glooId, dmg: w.damage });
         }
-      }
-
-      if (hitKind !== 'none') {
-        this.hitSpark.position.copy(end);
-        this.hitSpark.visible = true;
-        this.hitSparkTimer = 0.1;
+        this.impactFX.impact(this.vEnd, 'gloo');
+      } else if (hitKind === 'world') {
+        this.impactFX.impact(this.vEnd, 'world');
       }
     }
 
     if (this.shared) {
-      this.net.sendMatch({ type: 'shot', f: this.pack(start), t: this.pack(lastEnd), w: w.id });
+      this.net.sendMatch({ type: 'shot', f: this.pack(this.vStart), t: this.pack(this.vLastEnd), w: w.id });
       for (const [i, h] of sharedHits) {
         this.net.sendMatch({ type: 'hit', i, dmg: h.dmg, head: h.head, w: w.id });
       }

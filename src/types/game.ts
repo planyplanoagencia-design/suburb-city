@@ -111,6 +111,8 @@ export interface LootItem {
   collected: boolean;
 }
 
+export type ThrowableType = 'globo' | 'pintura' | 'humo';
+
 export interface PlayerInventory {
   slots: [WeaponSlot, WeaponSlot | null];
   activeSlot: 0 | 1;
@@ -119,6 +121,8 @@ export interface PlayerInventory {
   glooWalls: number;
   bagLevel: number;
   maxAmmoCapacity: number;
+  throwables: Record<ThrowableType, number>;
+  activeThrowable: ThrowableType;
 }
 
 export interface PlayerVitals {

@@ -149,11 +149,14 @@ export class LootSystem {
         return `Chaleco equipado (${Math.round(vitals.shield)}/${vitals.maxShield})`;
       case 'gloo':
         inv.glooWalls = Math.min(8, inv.glooWalls + item.amount);
-        return `Pared Gloo +${item.amount} (Total: ${inv.glooWalls})`;
+        inv.throwables.globo = Math.min(6, inv.throwables.globo + 1);
+        return `Pared Gloo +${item.amount} y +1 Globo`;
       case 'bag':
         inv.bagLevel = Math.min(3, inv.bagLevel + 1);
         inv.maxAmmoCapacity = 120 + (inv.bagLevel - 1) * 80;
-        return `Mochila mejorada a Nv.${inv.bagLevel}`;
+        inv.throwables.pintura = Math.min(4, inv.throwables.pintura + 1);
+        inv.throwables.humo = Math.min(4, inv.throwables.humo + 1);
+        return `Mochila Nv.${inv.bagLevel} (+Pintura y Humo)`;
       default:
         return null;
     }

@@ -232,6 +232,7 @@ export class BotManager {
     camera: THREE.PerspectiveCamera,
     maxAngle: number,
     colliders: BoxCollider[],
+    isSmokeBlocked?: (a: THREE.Vector3, b: THREE.Vector3) => boolean,
   ): THREE.Vector3 | null {
     let found = false;
     let bestScore = maxAngle;
@@ -246,11 +247,12 @@ export class BotManager {
       if (dist > 68 || dist < 1.5) continue;
       toBot.divideScalar(dist);
       const angle = Math.acos(THREE.MathUtils.clamp(camDir.dot(toBot), -1, 1));
-      // Nunca ayuda a apuntar a alguien que está detrás de una pared
+      // Nunca ayuda a apuntar a alguien detrás de pared o cortina de humo
       if (angle < bestScore && rayWorld(camPos, toBot, dist, colliders) >= dist - 0.5) {
+        this.vAim.set(b.pos.x, b.pos.y + 1.05, b.pos.z);
+        if (isSmokeBlocked && isSmokeBlocked(camPos, this.vAim)) continue;
         bestScore = angle;
         found = true;
-        this.vAim.set(b.pos.x, b.pos.y + 1.05, b.pos.z);
       }
     }
     return found ? this.vAim : null;
@@ -264,6 +266,7 @@ export class BotManager {
     colliders: BoxCollider[],
     surfaces: WalkableSurface[] = [],
     others: RemoteTarget[] = [],
+    isSmokeBlocked?: (a: THREE.Vector3, b: THREE.Vector3) => boolean,
   ): BotFireEvent[] {
     const fireEvents: BotFireEvent[] = [];
 
@@ -383,8 +386,8 @@ export class BotManager {
             combatTarget.z + (Math.random() - 0.5) * 1.4,
           );
 
-          // Verificar si una Pared Gloo o edificio bloquea el tiro del bot
-          const blocked = this.isLineBlocked(from, to, colliders);
+          // Verificar si una Pared Gloo, edificio o nube de humo bloquea el tiro del bot
+          const blocked = this.isLineBlocked(from, to, colliders) || Boolean(isSmokeBlocked && isSmokeBlocked(from, to));
           if (!blocked) {
             if (targetIsPlayer) {
               const hitsPlayer = Math.random() < 0.36; // equilibrado y divertido para niños del barrio

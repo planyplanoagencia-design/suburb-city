@@ -63,6 +63,10 @@ export class HudUI {
   private readonly medkitCountEl = document.getElementById('hud-medkit-count')!;
   private readonly glooCountEl = document.getElementById('hud-gloo-count')!;
   private readonly tbtnGlooEl = document.getElementById('tbtn-gloo')!;
+  private readonly throwIconEl = document.getElementById('hud-throw-icon')!;
+  private readonly throwCountEl = document.getElementById('hud-throw-count')!;
+  private readonly tbtnThrowEl = document.getElementById('tbtn-throw')!;
+  private readonly crosshairEl = document.getElementById('crosshair')!;
   private readonly bagLevelEl = document.getElementById('hud-bag-level')!;
   private readonly droneOverlayEl = document.getElementById('drone-overlay')!;
   private readonly droneAltEl = document.getElementById('drone-alt')!;
@@ -121,6 +125,12 @@ export class HudUI {
   public triggerDamageFlash(): void {
     this.damageFlashEl.classList.add('active');
     this.damageFlashTimer = 0.22;
+  }
+
+  /** Abre/cierra dinámicamente las 4 líneas de la mira según WeaponHandling (0..1). */
+  public setCrosshairGap(gap01: number): void {
+    const px = (Math.max(0, Math.min(1, gap01)) * 12).toFixed(1);
+    this.crosshairEl.style.setProperty('--ch-gap', `${px}px`);
   }
 
   public spawnDamageNumber(screenX: number, screenY: number, amount: number, headshot: boolean): void {
@@ -256,6 +266,11 @@ export class HudUI {
     this.medkitCountEl.textContent = String(inv.medkits);
     this.glooCountEl.textContent = String(inv.glooWalls);
     this.tbtnGlooEl.textContent = `GLOO ${inv.glooWalls}`;
+    const tIcon = inv.activeThrowable === 'globo' ? '🎈' : inv.activeThrowable === 'pintura' ? '🎨' : '💨';
+    const tCount = inv.throwables[inv.activeThrowable];
+    this.throwIconEl.textContent = tIcon;
+    this.throwCountEl.textContent = String(tCount);
+    this.tbtnThrowEl.textContent = `${tIcon} ${tCount}`;
     this.bagLevelEl.textContent = `Nv.${inv.bagLevel}`;
 
     // Misión

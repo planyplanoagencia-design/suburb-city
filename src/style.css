@@ -558,8 +558,9 @@ select:focus {
   cursor: pointer;
 }
 
-/* Mira central (se cierra al apuntar con Mira ADS) */
+/* Mira central dinámica (se abre en ráfaga/salto y se cierra al apuntar ADS) */
 .crosshair {
+  --ch-gap: 2px;
   position: absolute;
   top: 50%;
   left: 50%;
@@ -570,7 +571,7 @@ select:focus {
 }
 
 .crosshair.ads {
-  transform: translate(-50%, -50%) scale(0.68);
+  transform: translate(-50%, -50%) scale(0.76);
 }
 
 .crosshair.ads .ch-dot {
@@ -583,8 +584,8 @@ select:focus {
 
 .ch-dot {
   position: absolute;
-  top: 9px;
-  left: 9px;
+  top: 10px;
+  left: 10px;
   width: 4px;
   height: 4px;
   border-radius: 50%;
@@ -593,13 +594,14 @@ select:focus {
 
 .ch-line {
   position: absolute;
-  background: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.8);
+  transition: transform 0.05s linear;
 }
 
-.ch-top { width: 2px; height: 6px; left: 10px; top: 0; }
-.ch-bottom { width: 2px; height: 6px; left: 10px; bottom: 0; }
-.ch-left { width: 6px; height: 2px; top: 10px; left: 0; }
-.ch-right { width: 6px; height: 2px; top: 10px; right: 0; }
+.ch-top { width: 2px; height: 6px; left: 11px; top: 0; transform: translateY(calc(var(--ch-gap) * -1)); }
+.ch-bottom { width: 2px; height: 6px; left: 11px; bottom: 0; transform: translateY(var(--ch-gap)); }
+.ch-left { width: 6px; height: 2px; top: 11px; left: 0; transform: translateX(calc(var(--ch-gap) * -1)); }
+.ch-right { width: 6px; height: 2px; top: 11px; right: 0; transform: translateX(var(--ch-gap)); }
 
 .drone-overlay {
   position: fixed;
@@ -723,6 +725,11 @@ select:focus {
 .gloo-btn {
   border-color: #06b6d4;
   background: rgba(8, 51, 68, 0.88);
+}
+
+.throw-btn {
+  border-color: #ec4899;
+  background: rgba(80, 7, 36, 0.86);
 }
 
 .damage-flash {
@@ -975,6 +982,18 @@ select:focus {
   border-color: #a5f3fc;
   color: #083344;
   font-size: 8.5px;
+}
+
+.tbtn-throw {
+  left: 140px;
+  bottom: 184px;
+  z-index: 10;
+  width: 52px;
+  height: 52px;
+  background: rgba(219, 39, 119, 0.85);
+  border-color: #fbcfe8;
+  color: #ffffff;
+  font-size: 10px;
 }
 
 .look-zone {

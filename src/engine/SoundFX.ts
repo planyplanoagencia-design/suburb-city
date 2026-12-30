@@ -98,6 +98,23 @@ class SoundFXManager {
     this.tone(360, 140, 0.28, 'sine', 0.12);
   }
 
+  public playSlide(): void {
+    this.tone(240, 95, 0.18, 'triangle', 0.085);
+  }
+
+  public playThrow(): void {
+    this.tone(260, 520, 0.09, 'sine', 0.09);
+  }
+
+  public playSplash(heavy = false): void {
+    this.tone(heavy ? 180 : 320, 60, heavy ? 0.22 : 0.15, 'sawtooth', heavy ? 0.14 : 0.11);
+    this.tone(heavy ? 540 : 780, 190, 0.12, 'triangle', 0.1, 0.03);
+  }
+
+  public playSmoke(): void {
+    this.tone(380, 120, 0.34, 'sine', 0.09);
+  }
+
   public playBooyah(): void {
     this.tone(523, 523, 0.14, 'triangle', 0.15, 0);
     this.tone(659, 659, 0.14, 'triangle', 0.15, 0.13);

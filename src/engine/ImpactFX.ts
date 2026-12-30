@@ -1,0 +1,283 @@
+import * as THREE from 'three';
+import type { ThrowableKind } from './ThrowableSystem';
+
+export type ImpactKind = 'world' | 'player' | 'gloo';
+
+interface Particle {
+  active: boolean;
+  life: number;
+  maxLife: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  size: number;
+  spin: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+const MAX_PARTICLES = 120;
+
+const PAINT_PALETTE: readonly number[] = [0xec4899, 0xfacc15, 0x22c55e, 0xa855f7, 0xf97316, 0x38bdf8];
+const WATER_PALETTE: readonly number[] = [0x38bdf8, 0x0ea5e9, 0x7dd3fc, 0xe0f2fe];
+const PLAYER_SPARK_PALETTE: readonly number[] = [0xfacc15, 0x38bdf8, 0xf472b6, 0x4ade80];
+const GLOO_SPARK_PALETTE: readonly number[] = [0x22d3ee, 0x67e8f9, 0xfef08a];
+const WORLD_SPARK_PALETTE: readonly number[] = [0xe2e8f0, 0x94a3b8, 0xfbbf24];
+
+/**
+ * Sistema de partículas en 1 solo Draw Call (`InstancedMesh`, máx. 120 partículas).
+ * Chispas coloridas aptas para niños (cero sangre), fogonazos, escudo Gloo y explosiones de globos/pintura/humo.
+ */
+export class ImpactFX {
+  public readonly group = new THREE.Group();
+
+  private readonly geo: THREE.OctahedronGeometry;
+  private readonly mat: THREE.MeshBasicMaterial;
+  private readonly mesh: THREE.InstancedMesh;
+  private readonly pool: Particle[] = [];
+  private cursor = 0;
+
+  // Objetos reutilizados (cero GC por frame)
+  private readonly dummy = new THREE.Object3D();
+  private readonly tmpColor = new THREE.Color();
+  private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  private colorDirty = false;
+  private activeCount = 0;
+
+  constructor() {
+    this.geo = new THREE.OctahedronGeometry(0.085, 0);
+    this.mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.mesh = new THREE.InstancedMesh(this.geo, this.mat, MAX_PARTICLES);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.pool.push({
+        active: false,
+        life: 0,
+        maxLife: 0.3,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        gravity: 14,
+        size: 1,
+        spin: 0,
+        r: 1,
+        g: 1,
+        b: 1,
+      });
+      this.mesh.setMatrixAt(i, this.zeroMatrix);
+      this.mesh.setColorAt(i, this.tmpColor.setHex(0xffffff));
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.group.add(this.mesh);
+  }
+
+  private emit(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    maxLife: number,
+    size: number,
+    gravity: number,
+    hexOrStr: number | string,
+  ): void {
+    const idx = this.cursor;
+    this.cursor = (this.cursor + 1) % MAX_PARTICLES;
+    const p = this.pool[idx];
+    if (!p.active) this.activeCount++;
+    p.active = true;
+    p.life = maxLife;
+    p.maxLife = maxLife;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.gravity = gravity;
+    p.size = size;
+    p.spin = (Math.random() - 0.5) * 14;
+
+    if (typeof hexOrStr === 'number') this.tmpColor.setHex(hexOrStr);
+    else this.tmpColor.set(hexOrStr);
+    p.r = this.tmpColor.r;
+    p.g = this.tmpColor.g;
+    p.b = this.tmpColor.b;
+    this.mesh.setColorAt(idx, this.tmpColor);
+    this.colorDirty = true;
+  }
+
+  public muzzle(pos: THREE.Vector3, color: string, dir?: THREE.Vector3): void {
+    const dx = dir ? dir.x : 0;
+    const dy = dir ? dir.y : 0.15;
+    const dz = dir ? dir.z : -1;
+    for (let i = 0; i < 4; i++) {
+      const spd = 2.6 + Math.random() * 3.4;
+      this.emit(
+        pos.x,
+        pos.y,
+        pos.z,
+        dx * spd + (Math.random() - 0.5) * 1.4,
+        dy * spd + (Math.random() - 0.3) * 1.2,
+        dz * spd + (Math.random() - 0.5) * 1.4,
+        0.09 + Math.random() * 0.06,
+        0.95 + Math.random() * 0.55,
+        2,
+        i === 0 ? 0xfef08a : color,
+      );
+    }
+  }
+
+  public impact(pos: THREE.Vector3, kind: ImpactKind): void {
+    const palette =
+      kind === 'player' ? PLAYER_SPARK_PALETTE : kind === 'gloo' ? GLOO_SPARK_PALETTE : WORLD_SPARK_PALETTE;
+    const count = kind === 'player' ? 10 : kind === 'gloo' ? 8 : 6;
+    const speed = kind === 'player' ? 5.2 : 4.2;
+
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const horiz = (0.4 + Math.random() * 0.8) * speed;
+      this.emit(
+        pos.x,
+        pos.y,
+        pos.z,
+        Math.cos(ang) * horiz,
+        1.4 + Math.random() * 3.6,
+        Math.sin(ang) * horiz,
+        0.22 + Math.random() * 0.18,
+        kind === 'player' ? 1.25 : 0.95,
+        15,
+        palette[i % palette.length],
+      );
+    }
+  }
+
+  public burst(pos: THREE.Vector3, kind: ThrowableKind): void {
+    if (kind === 'globo') {
+      for (let i = 0; i < 24; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2.5 + Math.random() * 6.5;
+        this.emit(
+          pos.x,
+          pos.y + 0.15,
+          pos.z,
+          Math.cos(ang) * spd,
+          2.6 + Math.random() * 5.2,
+          Math.sin(ang) * spd,
+          0.35 + Math.random() * 0.28,
+          1.3 + Math.random() * 0.8,
+          16,
+          WATER_PALETTE[i % WATER_PALETTE.length],
+        );
+      }
+    } else if (kind === 'pintura') {
+      for (let i = 0; i < 28; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 3.2 + Math.random() * 8.2;
+        this.emit(
+          pos.x,
+          pos.y + 0.2,
+          pos.z,
+          Math.cos(ang) * spd,
+          3.4 + Math.random() * 6.2,
+          Math.sin(ang) * spd,
+          0.42 + Math.random() * 0.34,
+          1.55 + Math.random() * 0.95,
+          15,
+          PAINT_PALETTE[i % PAINT_PALETTE.length],
+        );
+      }
+    } else {
+      for (let i = 0; i < 16; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.2 + Math.random() * 3.0;
+        this.emit(
+          pos.x,
+          pos.y + 0.25,
+          pos.z,
+          Math.cos(ang) * spd,
+          1.2 + Math.random() * 2.2,
+          Math.sin(ang) * spd,
+          0.55 + Math.random() * 0.35,
+          2.2 + Math.random() * 1.4,
+          -0.6,
+          i % 2 === 0 ? 0xe2e8f0 : 0xcbd5e1,
+        );
+      }
+    }
+  }
+
+  public update(dt: number): void {
+    if (this.activeCount === 0 && !this.colorDirty) return;
+    let dirtyMatrix = false;
+
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      const p = this.pool[i];
+      if (!p.active) continue;
+
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        this.activeCount = Math.max(0, this.activeCount - 1);
+        this.mesh.setMatrixAt(i, this.zeroMatrix);
+        dirtyMatrix = true;
+        continue;
+      }
+
+      p.vy -= p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.y < 0.04) {
+        p.y = 0.04;
+        p.vy = Math.abs(p.vy) * 0.32;
+        p.vx *= 0.72;
+        p.vz *= 0.72;
+      }
+
+      const t = p.life / p.maxLife;
+      const s = p.size * (0.25 + 0.75 * t);
+      this.dummy.position.set(p.x, p.y, p.z);
+      this.dummy.rotation.set(p.life * p.spin, p.life * p.spin * 0.7, 0);
+      this.dummy.scale.set(s, s, s);
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+      dirtyMatrix = true;
+    }
+
+    if (dirtyMatrix) this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.colorDirty && this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
+      this.colorDirty = false;
+    }
+  }
+
+  public reset(): void {
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.pool[i].active = false;
+      this.mesh.setMatrixAt(i, this.zeroMatrix);
+    }
+    this.activeCount = 0;
+    this.cursor = 0;
+    this.colorDirty = false;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  public dispose(): void {
+    this.geo.dispose();
+    this.mat.dispose();
+  }
+}

@@ -32,6 +32,9 @@ export class TouchControls {
   private glooQueued = false;
   private swapWeaponQueued = false;
   private droneQueued = false;
+  private throwHeld = false;
+  private throwReleaseQueued = false;
+  private cycleThrowableQueued = false;
 
   // Multi-touch independiente por identificador
   private joystickTouchId: number | null = null;
@@ -145,6 +148,9 @@ export class TouchControls {
       this.proneToggle = false;
       this.jumpQueued = this.interactQueued = this.reloadQueued = this.medkitQueued = false;
       this.glooQueued = this.swapWeaponQueued = this.droneQueued = false;
+      this.throwHeld = false;
+      this.throwReleaseQueued = false;
+      this.cycleThrowableQueued = false;
       document.querySelectorAll('.tbtn.firing').forEach((b) => b.classList.remove('firing'));
       this.syncStanceButtons();
       this.knobEl.style.transform = 'translate(0px, 0px)';
@@ -207,6 +213,9 @@ export class TouchControls {
       glooPressed: this.glooQueued,
       swapWeaponPressed: this.swapWeaponQueued,
       droneTogglePressed: this.droneQueued,
+      throwHeld: this.throwHeld || this.keys.has('KeyT'),
+      throwRelease: this.throwReleaseQueued,
+      cycleThrowablePressed: this.cycleThrowableQueued,
     };
 
     // Si salta, levantarse automáticamente de agachado / pecho a tierra (como Free Fire)
@@ -230,8 +239,17 @@ export class TouchControls {
     this.glooQueued = false;
     this.swapWeaponQueued = false;
     this.droneQueued = false;
+    this.throwReleaseQueued = false;
+    this.cycleThrowableQueued = false;
 
     return input;
+  }
+
+  /** Sale de agachado suavemente al terminar un deslizamiento (Slide). */
+  public clearCrouch(): void {
+    if (!this.crouchToggle) return;
+    this.crouchToggle = false;
+    this.syncStanceButtons();
   }
 
   private async requestLandscapeFullscreen(): Promise<void> {
@@ -301,6 +319,7 @@ export class TouchControls {
       if (e.code === 'KeyR') this.reloadQueued = true;
       if (e.code === 'KeyH') this.medkitQueued = true;
       if (e.code === 'KeyG') this.glooQueued = true;
+      if (e.code === 'KeyX' || e.code === 'Digit3') this.cycleThrowableQueued = true;
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Tab') {
         if (e.code === 'Tab') e.preventDefault();
         this.swapWeaponQueued = true;
@@ -309,6 +328,9 @@ export class TouchControls {
     });
 
     window.addEventListener('keyup', (e) => {
+      if (this.enabled && e.code === 'KeyT' && this.keys.has('KeyT')) {
+        this.throwReleaseQueued = true;
+      }
       this.keys.delete(e.code);
     });
 
@@ -580,6 +602,42 @@ export class TouchControls {
     bindTap('btn-use-gloo', () => (this.glooQueued = true));
     bindTap('tbtn-drone', () => (this.droneQueued = true));
     bindTap('btn-use-medkit', () => (this.medkitQueued = true));
+    bindTap('btn-use-throw', () => (this.cycleThrowableQueued = true));
+
+    // Botón táctil de lanzables (mantener para ver arco, soltar para lanzar)
+    const throwBtn = document.getElementById('tbtn-throw');
+    if (throwBtn) {
+      const startThrow = () => {
+        if (!this.enabled) return;
+        this.throwHeld = true;
+        throwBtn.classList.add('active');
+      };
+      const releaseThrow = () => {
+        if (!this.throwHeld) return;
+        this.throwHeld = false;
+        this.throwReleaseQueued = true;
+        throwBtn.classList.remove('active');
+      };
+      throwBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        startThrow();
+      });
+      throwBtn.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        releaseThrow();
+      });
+      throwBtn.addEventListener('touchcancel', releaseThrow);
+      throwBtn.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        startThrow();
+      });
+      throwBtn.addEventListener('mouseup', (e) => {
+        e.stopPropagation();
+        releaseThrow();
+      });
+    }
   }
 
   private updateJoystick(clientX: number, clientY: number): void {
