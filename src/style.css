@@ -533,15 +533,15 @@ select:focus {
 
 .pc-controls-hint {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
-  max-width: 340px;
-  padding: 6px 10px;
+  left: 10px;
+  bottom: 10px;
+  max-width: 268px;
+  padding: 5px 8px;
   border-radius: 8px;
   background: rgba(15, 23, 42, 0.78);
   border: 1px solid var(--border);
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 9.5px;
+  line-height: 1.35;
   color: #cbd5e1;
   pointer-events: none;
 }
@@ -722,14 +722,14 @@ select:focus {
   background: rgba(245, 158, 11, 0.22);
 }
 
-.gloo-btn {
+.quick-item-btn.gloo-btn {
   border-color: #06b6d4;
   background: rgba(8, 51, 68, 0.88);
 }
 
-.throw-btn {
+.quick-item-btn.throw-btn {
   border-color: #ec4899;
-  background: rgba(80, 7, 36, 0.86);
+  background: rgba(80, 7, 36, 0.88);
 }
 
 .damage-flash {

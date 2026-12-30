@@ -188,8 +188,9 @@ export class WeaponHandling {
     this.recoil.pitch = Math.min(0.18, this.recoil.pitch + pat[0] * firstMul * stanceKick);
     this.recoil.yaw = Math.max(-0.1, Math.min(0.1, this.recoil.yaw + pat[1] * firstMul * stanceKick));
 
-    // Dispersión crece en ráfaga (los 3 primeros tiros abren menos)
-    this.extraSpread = Math.min(prof.spreadCap, this.extraSpread + prof.spreadPerShot * firstMul);
+    // Dispersión crece en ráfaga (los 3 primeros tiros abren menos, luego florece claramente)
+    const spreadMul = idx < 3 ? 0.55 + idx * 0.18 : 1.0;
+    this.extraSpread = Math.min(prof.spreadCap, this.extraSpread + prof.spreadPerShot * spreadMul);
     this.shotIndex++;
     this.timeSinceShot = 0;
     this.lastEffectiveSpread = this.getSpread(stance);
@@ -220,11 +221,13 @@ export class WeaponHandling {
       this.yawVel = 0;
     }
 
-    if (this.extraSpread > 0) {
+    this.timeSinceShot += dt;
+    // Solo recupera dispersión al soltar el gatillo (evita que se cierre entre balas en ráfaga)
+    const recoveryGrace = Math.min(0.28, this.def.fireRate * 1.15);
+    if (this.extraSpread > 0 && this.timeSinceShot > recoveryGrace) {
       this.extraSpread = Math.max(0, this.extraSpread - prof.spreadRecovery * dt);
     }
 
-    this.timeSinceShot += dt;
     if (this.timeSinceShot > this.resetDelay) {
       this.shotIndex = 0;
     }
