@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CharacterAppearance, JerseyId } from '../types/game';
+import { WeaponModel } from './WeaponModels';
 
 export interface AvatarAnimParams {
   dt: number;
@@ -32,6 +33,7 @@ export interface AvatarRig {
   parachute: THREE.Group;
   cameraHeadOffset: number; // altura de la cámara sobre los ojos, en metros
   nameSprite?: THREE.Sprite;
+  weaponModel?: WeaponModel;
   animate: (params: AvatarAnimParams) => void;
 }
 
@@ -564,14 +566,13 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   const elbowL = armL.elbow;
   const elbowR = armR.elbow;
 
-  // Marcadora táctica en grupo dedicado para compensar la rotación del brazo y apuntar siempre al frente
-  const blasterBody = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.075, 0.11, 0.4), 2, 2), mat);
-  blasterBody.position.set(0, -0.27, 0.18);
-  const blasterBarrel = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.042, 0.042, 0.22), 1, 2), mat);
-  blasterBarrel.position.set(0, -0.25, 0.42);
+  // Arma 3D estilizada en la mano derecha (origen en empuñadura, cañón +Z)
   const blasterGroup = new THREE.Group();
+  blasterGroup.position.set(0, -0.26, 0.02);
   elbowR.add(blasterGroup);
-  blasterGroup.add(blasterBody, blasterBarrel);
+  const weaponModel = new WeaponModel('m4_suburbio');
+  weaponModel.root.scale.setScalar(0.92);
+  blasterGroup.add(weaponModel.root);
 
   // Mochila / Dron en espalda (-Z)
   if (appearance.pack !== 'none') {
@@ -640,6 +641,7 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
     parachute,
     cameraHeadOffset,
     nameSprite,
+    weaponModel,
     animate(p: AvatarAnimParams) {
       const { dt, speed, grounded, crouching, prone, freefall, parachuting, aiming, shooting, leanStrafe, leanForward } = p;
       animTime += dt;
@@ -828,8 +830,9 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
       elbowR.rotation.x = THREE.MathUtils.damp(elbowR.rotation.x, elbRX, 18, dt);
       elbowL.rotation.x = THREE.MathUtils.damp(elbowL.rotation.x, elbLX, 18, dt);
 
-      // Compensación de orientación del blaster: apunta siempre al frente (incluyendo prone y sprint lean)
+      // Compensación de orientación del arma: apunta siempre al frente (incluyendo prone y sprint lean)
       blasterGroup.rotation.x = -(bodyGroup.rotation.x + rightArm.rotation.x + elbowR.rotation.x);
+      weaponModel.update(dt);
     },
   };
 }

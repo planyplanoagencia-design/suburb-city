@@ -16,6 +16,7 @@ import { buildSuburbMap, MapBuildResult } from './SuburbMapBuilder';
 import { ThrowEvent, ThrowableSystem } from './ThrowableSystem';
 import { VehicleSystem } from './VehicleSystem';
 import { Stance, WeaponHandling } from './WeaponHandling';
+import { WeaponSounds } from './WeaponSounds';
 import { MatchMessage, MultiplayerClient } from '../net/MultiplayerClient';
 import { HudUI } from '../ui/HudUI';
 import { MinimapUI } from '../ui/MinimapUI';
@@ -34,6 +35,7 @@ export class GameEngine {
   private botManager = new BotManager();
   private vehicleSystem = new VehicleSystem();
   private weaponHandling = new WeaponHandling();
+  private weaponSounds = new WeaponSounds(() => soundFX.getContext());
   private throwables = new ThrowableSystem();
   private impactFX = new ImpactFX();
   private controls: TouchControls;
@@ -137,7 +139,7 @@ export class GameEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7ec8e3');
-    this.scene.fog = new THREE.Fog(0x1a2a4a, 14, 42);
+    this.scene.fog = new THREE.Fog(0x7cb8d8, 28, 92);
 
     // Domo de cielo tropical con gradiente dorado de Guayaquil
     const skyDome = new THREE.Mesh(
@@ -192,9 +194,12 @@ export class GameEngine {
   public selectWeaponSlot(slot: 0 | 1): void {
     if (!this.inv.slots[slot]) return;
     this.inv.activeSlot = slot;
-    this.weaponHandling.setWeapon(this.inv.slots[slot]!.def);
-    soundFX.playReload();
-    this.hud.showToast(`Equipado: ${this.inv.slots[slot]!.def.name}`, 1.3);
+    const def = this.inv.slots[slot]!.def;
+    this.weaponHandling.setWeapon(def);
+    this.localRig?.weaponModel?.setWeapon(def.id);
+    this.localRig?.weaponModel?.startSwap();
+    this.weaponSounds.reload(def.id);
+    this.hud.showToast(`Equipado: ${def.name}`, 1.3);
   }
 
   public triggerPlaneJump(): void {
@@ -236,6 +241,7 @@ export class GameEngine {
       activeThrowable: 'globo',
     };
     this.weaponHandling.setWeapon(WEAPONS.m4_suburbio);
+    this.localRig.weaponModel?.setWeapon(WEAPONS.m4_suburbio.id);
     this.throwables.reset();
     this.impactFX.reset();
     this.wasSliding = false;
@@ -729,7 +735,12 @@ export class GameEngine {
         const wasWeapon = nearestLoot.type === 'weapon';
         const msg = this.lootSystem.collect(nearestLoot.id, this.inv, this.vitals);
         if (msg) {
-          if (wasWeapon) this.weaponHandling.setWeapon(this.getActiveWeaponSlot().def);
+          if (wasWeapon) {
+            const def = this.getActiveWeaponSlot().def;
+            this.weaponHandling.setWeapon(def);
+            this.localRig?.weaponModel?.setWeapon(def.id);
+            this.localRig?.weaponModel?.startSwap();
+          }
           this.shareLoot(nearestLoot.id);
           this.missionZone.notifyLootCollected();
           soundFX.playLoot();
@@ -878,11 +889,11 @@ export class GameEngine {
       this.hudElapsed = 0;
     }
 
-    // Fog atmosférico: 14..42 en tierra, más amplio durante el vuelo del avión para ver Guayaquil
+    // Fog atmosférico suave: visibilidad nítida entre La 19, La 20 y el Callejón de Chambers
     const fog = this.scene.fog as THREE.Fog;
     if (fog) {
-      const targetNear = this.controller.isInPlane ? 45 : 14;
-      const targetFar = this.controller.isInPlane ? 175 : 42;
+      const targetNear = this.controller.isInPlane ? 52 : 28;
+      const targetFar = this.controller.isInPlane ? 185 : 92;
       fog.near = THREE.MathUtils.damp(fog.near, targetNear, 6, dt);
       fog.far = THREE.MathUtils.damp(fog.far, targetFar, 6, dt);
     }
@@ -1019,7 +1030,8 @@ export class GameEngine {
     const take = Math.min(needed, this.inv.reserveAmmo);
     slot.magAmmo += take;
     this.inv.reserveAmmo -= take;
-    soundFX.playReload();
+    this.localRig?.weaponModel?.startReload(0.75);
+    this.weaponSounds.reload(slot.def.id);
     this.hud.showToast(`Recargado ${slot.def.name} (${slot.magAmmo}/${this.inv.reserveAmmo})`, 1.4);
   }
 
@@ -1113,6 +1125,7 @@ export class GameEngine {
     const slot = this.getActiveWeaponSlot();
     if (slot.magAmmo <= 0) {
       this.fireCooldown = 0.45;
+      this.weaponSounds.empty();
       this.handleReload();
       return;
     }
@@ -1128,14 +1141,20 @@ export class GameEngine {
     this.stance.sprinting = this.controller!.isSprinting;
     this.stance.airborne = this.controller!.isAirborne;
     this.weaponHandling.onShot(this.stance);
-    soundFX.playShot(w.category);
+    this.localRig?.weaponModel?.onShot();
+    this.weaponSounds.shot(w.id, 0.9);
 
-    this.vRight.set(Math.cos(this.controller!.yaw), 0, -Math.sin(this.controller!.yaw));
-    this.vStart.set(
-      this.controller!.position.x + this.vRight.x * 0.34,
-      this.controller!.position.y + (this.controller!.isProne ? 0.55 : this.controller!.isCrouching ? 1.05 : 1.38),
-      this.controller!.position.z + this.vRight.z * 0.34,
-    );
+    if (this.localRig?.weaponModel) {
+      this.localRig.root.updateMatrixWorld(true);
+      this.localRig.weaponModel.muzzle.getWorldPosition(this.vStart);
+    } else {
+      this.vRight.set(Math.cos(this.controller!.yaw), 0, -Math.sin(this.controller!.yaw));
+      this.vStart.set(
+        this.controller!.position.x + this.vRight.x * 0.34,
+        this.controller!.position.y + (this.controller!.isProne ? 0.55 : this.controller!.isCrouching ? 1.05 : 1.38),
+        this.controller!.position.z + this.vRight.z * 0.34,
+      );
+    }
     this.camera.getWorldDirection(this.vShotDir);
     this.impactFX.muzzle(this.vStart, w.color, this.vShotDir);
 
@@ -1205,7 +1224,7 @@ export class GameEngine {
           : this.botManager.damageBot(botId, dmg);
         if (res) {
           this.damageDealt += dmg;
-          soundFX.playHit(isHead);
+          this.weaponSounds.hit(isHead);
           this.hud.triggerHitmarker(isHead);
           this.projectDamageNumber(this.vEnd, dmg, isHead);
 

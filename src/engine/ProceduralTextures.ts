@@ -259,6 +259,47 @@ export function makeSignTexture(
   return tex;
 }
 
+export function getAwningTexture(colorA = '#dc2626', colorB = '#f8fafc'): THREE.CanvasTexture {
+  return makeTex(`awning_${colorA}_${colorB}`, 128, (ctx, s) => {
+    const stripes = 8;
+    const w = s / stripes;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? colorA : colorB;
+      ctx.fillRect(i * w, 0, w + 1, s);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.fillRect(0, s - 14, s, 14);
+  });
+}
+
+export function getAlleyConcreteTexture(repeatX = 2, repeatY = 10): THREE.CanvasTexture {
+  const tex = makeTex('alley_concrete_base', 128, (ctx, s) => {
+    ctx.fillStyle = '#9aa3ae';
+    ctx.fillRect(0, 0, s, s);
+    // Losas angostas de callejón peatonal + canaleta central de lluvia
+    ctx.strokeStyle = '#6f7985';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < s; y += 32) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(s, y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.22)';
+    ctx.fillRect(s * 0.45, 0, s * 0.1, s);
+    for (let i = 0; i < 240; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.09)';
+      ctx.fillRect((i * 53) % s, (i * 79) % s, 2, 2);
+    }
+  });
+  const clone = tex.clone();
+  clone.needsUpdate = true;
+  clone.wrapS = THREE.RepeatWrapping;
+  clone.wrapT = THREE.RepeatWrapping;
+  clone.repeat.set(repeatX, repeatY);
+  return clone;
+}
+
 export function getSkyGradientTexture(): THREE.CanvasTexture {
   const key = 'guayaquil_sky_grad';
   const existing = cache.get(key);

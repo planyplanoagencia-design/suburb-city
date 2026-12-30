@@ -108,6 +108,7 @@ export function mergeStatic(
 /** Libera la memoria de video de objetos que ya no se usan (partidas repetidas). */
 export function disposeTree(root: THREE.Object3D): void {
   root.traverse((o) => {
+    if (o.userData?.sharedAsset) return;
     const m = o as THREE.Mesh;
     if (!m.isMesh && !(o as THREE.Sprite).isSprite) return;
     if (m.isMesh) m.geometry.dispose();

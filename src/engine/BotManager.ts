@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BOT_PROFILES, MAP_HALF_SIZE } from '../config/constants';
-import { BoxCollider, GameMode, SafeZoneState, WalkableSurface } from '../types/game';
+import { BoxCollider, GameMode, SafeZoneState, WalkableSurface, WeaponId } from '../types/game';
 import { AvatarRig, buildAvatar, createNameTagSprite } from './AvatarBuilder';
 import { groundAt, rayWorld } from './groundSafety';
 import { disposeTree } from './mergeStatic';
@@ -56,7 +56,8 @@ export class BotManager {
     this.clear();
     const allyCount = mode === 'squad' ? 3 : 0;
     const count = Math.min(BOT_PROFILES.length, spawns.length, 11);
-    const botWeapons = ['M4-Suburbio', 'MP40-Barrio', 'AK-Chambers', 'M1887-La20'];
+    const botWeaponIds: WeaponId[] = ['m4_suburbio', 'mp40_barrio', 'ak_chambers', 'm1887_20', 'awm_estero'];
+    const botWeapons = ['M4-Suburbio', 'MP40-Barrio', 'AK-Chambers', 'M1887-La20', 'AWM-Estero'];
 
     const invisibleMat = new THREE.MeshBasicMaterial({ visible: false });
 
@@ -65,6 +66,7 @@ export class BotManager {
       const sp = spawns[i];
       const isAlly = i < allyCount;
       const rig = buildAvatar(profile, false);
+      rig.weaponModel?.setWeapon(botWeaponIds[i % botWeaponIds.length]);
 
       const tag = createNameTagSprite(profile.name, isAlly ? '#22c55e' : '#ef4444', isAlly);
       tag.position.set(0, 2.15, 0);
@@ -379,6 +381,7 @@ export class BotManager {
         if (b.fireCooldown <= 0) {
           b.fireCooldown = b.isAlly ? 1.1 + Math.random() * 0.6 : 1.35 + Math.random() * 0.9;
           isShooting = true;
+          b.rig.weaponModel?.onShot();
           const from = new THREE.Vector3(b.pos.x, b.pos.y + 1.35, b.pos.z);
           const to = new THREE.Vector3(
             combatTarget.x + (Math.random() - 0.5) * 1.4,

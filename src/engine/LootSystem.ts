@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeStatic } from './mergeStatic';
+import { createWeaponPreview } from './WeaponModels';
 import { WEAPONS } from '../config/constants';
 import { LootItem, LootType, PlayerInventory, PlayerVitals, WeaponId } from '../types/game';
 
@@ -73,7 +74,7 @@ export class LootSystem {
       z,
       collected: false,
     };
-    const mesh = this.createLootMesh(type);
+    const mesh = this.createLootMesh(type, weaponId);
     mesh.position.set(x, y, z);
     this.group.add(mesh);
     this.records.push({ item, mesh, baseY: y });
@@ -180,32 +181,32 @@ export class LootSystem {
     return this.records.filter((r) => !r.item.collected).map((r) => r.item);
   }
 
-  /** Un solo modelo por tipo de botín, compartido por todas las cajas y todas las partidas */
-  private readonly lootModels = new Map<LootType, THREE.Group>();
+  /** Un solo modelo por tipo de botín (y por WeaponId en armas), compartido entre partidas */
+  private readonly lootModels = new Map<string, THREE.Group>();
 
-  private createLootMesh(type: LootType): THREE.Group {
-    let model = this.lootModels.get(type);
+  private createLootMesh(type: LootType, weaponId?: WeaponId): THREE.Group {
+    const key = type === 'weapon' ? `weapon:${weaponId || 'm4_suburbio'}` : type;
+    let model = this.lootModels.get(key);
     if (!model) {
-      model = this.buildLootModel(type);
-      mergeStatic(model, [], 'solid');
-      this.lootModels.set(type, model);
+      model = this.buildLootModel(type, weaponId);
+      if (type !== 'weapon') mergeStatic(model, [], 'solid');
+      this.lootModels.set(key, model);
     }
     return model.clone();
   }
 
-  private buildLootModel(type: LootType): THREE.Group {
+  private buildLootModel(type: LootType, weaponId?: WeaponId): THREE.Group {
     const g = new THREE.Group();
-    const color = LOOT_COLORS[type];
+    const wDef = type === 'weapon' ? WEAPONS[weaponId || 'm4_suburbio'] : null;
+    const color = wDef ? wDef.color : LOOT_COLORS[type];
     const mat = new THREE.MeshLambertMaterial({ color });
 
     if (type === 'weapon') {
-      const gun = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.22, 0.22), mat);
-      const barrel = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 0.1, 0.1),
-        new THREE.MeshLambertMaterial({ color: '#1e293b' }),
-      );
-      barrel.position.set(0.55, 0.04, 0);
-      g.add(gun, barrel);
+      const gun = createWeaponPreview(weaponId || 'm4_suburbio');
+      gun.scale.setScalar(1.22);
+      gun.position.set(0, 0.14, -0.18);
+      gun.rotation.set(0.18, Math.PI / 2, 0.12);
+      g.add(gun);
     } else if (type === 'medkit') {
       const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 0.35), mat);
       const cross = new THREE.Mesh(

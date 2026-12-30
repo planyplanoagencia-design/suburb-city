@@ -21,6 +21,10 @@ class SoundFXManager {
     }
   }
 
+  public getContext(): AudioContext | null {
+    return this.ensure();
+  }
+
   private tone(
     freq: number,
     endFreq: number,
