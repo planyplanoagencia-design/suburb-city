@@ -19,10 +19,13 @@ export class TouchControls {
   private crouchToggle = false;
   private proneToggle = false;
   private aimToggle = false;
+  private leanTouch: -1 | 0 | 1 = 0;
   private touchFireRight = false;
   private touchFireLeft = false;
 
   private jumpQueued = false;
+  private jumpEdgeQueued = false;
+  private dashQueued = false;
   private fireQueued = false;
   private keyLookQueuedX = 0;
   private keyLookQueuedY = 0;
@@ -146,7 +149,9 @@ export class TouchControls {
       this.fireDragTouchId = null;
       this.crouchToggle = false;
       this.proneToggle = false;
-      this.jumpQueued = this.interactQueued = this.reloadQueued = this.medkitQueued = false;
+      this.leanTouch = 0;
+      this.jumpQueued = this.jumpEdgeQueued = this.dashQueued = false;
+      this.interactQueued = this.reloadQueued = this.medkitQueued = false;
       this.glooQueued = this.swapWeaponQueued = this.droneQueued = false;
       this.throwHeld = false;
       this.throwReleaseQueued = false;
@@ -196,6 +201,9 @@ export class TouchControls {
 
     this.crosshairEl.classList.toggle('ads', aimHeld);
 
+    const keyLean = (this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0);
+    const leanDir = keyLean !== 0 ? keyLean : this.leanTouch;
+
     const input: InputState = {
       moveX: Math.max(-1, Math.min(1, moveX)),
       moveZ: Math.max(-1, Math.min(1, moveZ)),
@@ -206,6 +214,9 @@ export class TouchControls {
       prone: this.proneToggle,
       aimHeld,
       jumpPressed: this.jumpQueued || this.keys.has('Space'),
+      jumpEdge: this.jumpEdgeQueued,
+      dashPressed: this.dashQueued,
+      leanDir,
       fireHeld,
       interactPressed: this.interactQueued,
       reloadPressed: this.reloadQueued,
@@ -218,10 +229,11 @@ export class TouchControls {
       cycleThrowablePressed: this.cycleThrowableQueued,
     };
 
-    // Si salta, levantarse automáticamente de agachado / pecho a tierra (como Free Fire)
-    if (input.jumpPressed && (this.crouchToggle || this.proneToggle)) {
+    // Si salta, levantarse automáticamente de agachado / pecho a tierra y centrar torso
+    if (input.jumpPressed && (this.crouchToggle || this.proneToggle || this.leanTouch !== 0)) {
       this.crouchToggle = false;
       this.proneToggle = false;
+      this.leanTouch = 0;
       this.syncStanceButtons();
     }
 
@@ -233,6 +245,8 @@ export class TouchControls {
     this.keyLookQueuedY = 0;
     this.fireQueued = false;
     this.jumpQueued = false;
+    this.jumpEdgeQueued = false;
+    this.dashQueued = false;
     this.interactQueued = false;
     this.reloadQueued = false;
     this.medkitQueued = false;
@@ -285,6 +299,8 @@ export class TouchControls {
     document.getElementById('tbtn-prone')?.classList.toggle('active', this.proneToggle);
     document.getElementById('tbtn-sprint')?.classList.toggle('active', this.sprintToggle || this.autoSprintLocked);
     document.getElementById('tbtn-aim')?.classList.toggle('active', this.aimToggle);
+    document.getElementById('tbtn-lean-l')?.classList.toggle('active', this.leanTouch === -1);
+    document.getElementById('tbtn-lean-r')?.classList.toggle('active', this.leanTouch === 1);
   }
 
   private isInteractiveUiTarget(target: EventTarget | null): boolean {
@@ -304,18 +320,22 @@ export class TouchControls {
       if (e.code === 'ArrowRight') this.keyLookQueuedX += 22;
       if (e.code === 'ArrowUp') this.keyLookQueuedY -= 12;
       if (e.code === 'ArrowDown') this.keyLookQueuedY += 12;
-      if (e.code === 'Space') this.jumpQueued = true;
-      if (e.code === 'KeyC') {
+      if (e.code === 'Space') {
+        this.jumpQueued = true;
+        if (!e.repeat) this.jumpEdgeQueued = true;
+      }
+      if (e.code === 'KeyB' && !e.repeat) this.dashQueued = true;
+      if (e.code === 'KeyC' && !e.repeat) {
         this.crouchToggle = !this.crouchToggle;
         if (this.crouchToggle) this.proneToggle = false;
         this.syncStanceButtons();
       }
-      if (e.code === 'KeyZ') {
+      if (e.code === 'KeyZ' && !e.repeat) {
         this.proneToggle = !this.proneToggle;
         if (this.proneToggle) this.crouchToggle = false;
         this.syncStanceButtons();
       }
-      if (e.code === 'KeyE') this.interactQueued = true;
+      if (e.code === 'KeyE' && !e.repeat) this.interactQueued = true;
       if (e.code === 'KeyR') this.reloadQueued = true;
       if (e.code === 'KeyH') this.medkitQueued = true;
       if (e.code === 'KeyG') this.glooQueued = true;
@@ -324,7 +344,7 @@ export class TouchControls {
         if (e.code === 'Tab') e.preventDefault();
         this.swapWeaponQueued = true;
       }
-      if (e.code === 'KeyQ' || e.code === 'KeyV') this.droneQueued = true;
+      if (e.code === 'KeyV') this.droneQueued = true;
     });
 
     window.addEventListener('keyup', (e) => {
@@ -573,7 +593,20 @@ export class TouchControls {
       });
     };
 
-    bindTap('tbtn-jump', () => (this.jumpQueued = true));
+    bindTap('tbtn-jump', () => {
+      this.jumpQueued = true;
+      this.jumpEdgeQueued = true;
+    });
+    bindTap('tbtn-dash', () => (this.dashQueued = true));
+    bindTap('btn-use-dash', () => (this.dashQueued = true));
+    bindTap('tbtn-lean-l', () => {
+      this.leanTouch = this.leanTouch === -1 ? 0 : -1;
+      this.syncStanceButtons();
+    });
+    bindTap('tbtn-lean-r', () => {
+      this.leanTouch = this.leanTouch === 1 ? 0 : 1;
+      this.syncStanceButtons();
+    });
     bindTap('tbtn-crouch', () => {
       this.crouchToggle = !this.crouchToggle;
       if (this.crouchToggle) this.proneToggle = false;

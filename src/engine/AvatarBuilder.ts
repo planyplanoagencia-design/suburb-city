@@ -20,6 +20,10 @@ export interface AvatarAnimParams {
   jumpEdge?: boolean;
   yawDelta?: number;
   emote?: AvatarEmoteId;
+  leanPeek?: number; // -1 izq, 0 centro, +1 der (asomar torso desde cobertura)
+  dashing?: boolean;
+  slamming?: boolean;
+  doubleJumpEdge?: boolean;
 }
 
 export interface AvatarRig {
@@ -676,6 +680,8 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   let wasShooting = false;
   let recoilPulse = 0;
   let jumpAnticipTimer = 0;
+  let flipProgress = 0;
+  let flipping = false;
 
   return {
     root,
@@ -704,6 +710,17 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
       }
       if (p.jumpEdge || (prevGrounded && !grounded && (p.velY ?? 0) > 1)) {
         jumpAnticipTimer = 0.06;
+      }
+      if (p.doubleJumpEdge) {
+        flipping = true;
+        flipProgress = 0;
+      }
+      if (flipping) {
+        flipProgress += dt / 0.42;
+        if (flipProgress >= 1 || grounded) {
+          flipping = false;
+          flipProgress = 0;
+        }
       }
       prevGrounded = grounded;
       prevVelY = p.velY ?? 0;
@@ -769,6 +786,18 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
         bodyTargetY -= 0.08;
       }
 
+      // Asomar torso Izq/Der (Q / E o botones ↖ / ↗) + poses dramáticas de Dash y Slam
+      const peek = p.leanPeek ?? 0;
+      if (Math.abs(peek) > 0.01 && !prone && !freefall && !parachuting) {
+        bodyTargetRoll += -peek * 0.34;
+      }
+      if (p.dashing) {
+        bodyTargetPitch += 0.38;
+        bodyTargetY -= 0.08;
+      } else if (p.slamming) {
+        bodyTargetPitch += 0.45;
+      }
+
       // === EMOTES EN LOBBY / CELEBRACIÓN (cero allocaciones) ===
       const emote = p.emote ?? 'none';
       if (emote === 'wave') {
@@ -786,8 +815,13 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
       }
 
       bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, bodyTargetY, 12, dt);
-      bodyGroup.rotation.x = THREE.MathUtils.damp(bodyGroup.rotation.x, bodyTargetPitch, 10, dt);
-      bodyGroup.rotation.z = THREE.MathUtils.damp(bodyGroup.rotation.z, bodyTargetRoll, 10, dt);
+      if (flipping) {
+        // Voltereta aérea acrobática 360° al hacer Doble Salto!
+        bodyGroup.rotation.x = flipProgress * Math.PI * 2;
+      } else {
+        bodyGroup.rotation.x = THREE.MathUtils.damp(bodyGroup.rotation.x, bodyTargetPitch, 10, dt);
+      }
+      bodyGroup.rotation.z = THREE.MathUtils.damp(bodyGroup.rotation.z, bodyTargetRoll, 12, dt);
       // Head-look parcial del torso al girar cámara
       const lookYaw = THREE.MathUtils.clamp(-(p.yawDelta ?? 0) * 6, -0.25, 0.25);
       bodyGroup.rotation.y = THREE.MathUtils.damp(bodyGroup.rotation.y, lookYaw, 10, dt);
@@ -942,8 +976,9 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
       elbowR.rotation.x = THREE.MathUtils.damp(elbowR.rotation.x, elbRX, 18, dt);
       elbowL.rotation.x = THREE.MathUtils.damp(elbowL.rotation.x, elbLX, 18, dt);
 
-      // Compensación de orientación del arma: apunta siempre al frente (incluyendo prone y sprint lean)
+      // Compensación de orientación del arma: apunta siempre al frente (incluyendo prone, peek y sprint lean)
       blasterGroup.rotation.x = -(bodyGroup.rotation.x + rightArm.rotation.x + elbowR.rotation.x);
+      blasterGroup.rotation.z = -bodyGroup.rotation.z * 0.7;
       weaponModel.update(dt);
     },
   };

@@ -675,6 +675,21 @@ export class GameEngine {
       }
       this.wasSliding = this.controller.isSliding;
 
+      // Eventos dramáticos: Doble Salto Acrobático, Impulso Relámpago (Dash) y Golpe Aéreo (Slam)
+      if (this.controller.lastDoubleJumpEvent) {
+        this.impactFX.powerBurst(this.controller.position, 'double_jump');
+        soundFX.playDoubleJump();
+      }
+      if (this.controller.lastDashEvent) {
+        this.impactFX.powerBurst(this.controller.position, 'dash');
+        soundFX.playDash();
+      }
+      if (this.controller.lastSlamImpact) {
+        this.controls.clearCrouch();
+        this.handleGroundSlamImpact();
+      }
+      this.hud.setDashCooldown(this.controller.dashCooldown);
+
       // Asistencia suave de apuntado estilo Free Fire (Aim Assist) al disparar o usar Mira
       if ((input.aimHeld || input.fireHeld) && !this.controller.isAirDropping() && !this.controller.droneMode) {
         const target = this.botManager.findAimAssistTarget(
@@ -1048,6 +1063,46 @@ export class GameEngine {
     this.vitals.hp = Math.min(this.vitals.maxHp, this.vitals.hp + 55);
     soundFX.playMedkit();
     this.hud.showToast('¡Botiquín aplicado! +55 Vida', 1.8);
+  }
+
+  private handleGroundSlamImpact(): void {
+    if (!this.controller) return;
+    const pos = this.controller.position;
+    this.impactFX.powerBurst(pos, 'slam');
+    soundFX.playSlam();
+    this.hud.showToast('💥 ¡GOLPE AÉREO! Onda expansiva en el barrio', 1.6);
+
+    const radius = 5.0;
+    const rSq = radius * radius;
+    const aliveBots = this.botManager.getAliveBots();
+    for (let i = 0; i < aliveBots.length; i++) {
+      const bot = aliveBots[i];
+      if (bot.isAlly) continue;
+      const dx = bot.pos.x - pos.x;
+      const dy = bot.pos.y - pos.y;
+      const dz = bot.pos.z - pos.z;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq > rSq) continue;
+
+      const ratio = 1 - Math.sqrt(dSq) / radius;
+      const dmg = Math.round(24 + 28 * ratio);
+      const botIndex = this.botManager.indexOf(bot.id);
+      if (this.shared && botIndex >= 0) {
+        this.net.sendMatch({ type: 'hit', i: botIndex, dmg, head: false, w: 'slam' });
+      }
+      const res = this.shared ? { bot, eliminated: false } : this.botManager.damageBot(bot.id, dmg);
+      if (res) {
+        this.damageDealt += dmg;
+        this.weaponSounds.hit(false);
+        this.hud.triggerHitmarker(false);
+        this.vEnd.set(bot.pos.x, bot.pos.y + 1.35, bot.pos.z);
+        this.projectDamageNumber(this.vEnd, dmg, false);
+        this.impactFX.impact(this.vEnd, 'player');
+        if (res.eliminated) {
+          this.onBotDown(res.bot, false, 'Golpe Aéreo', this.settings!.appearance.name, true);
+        }
+      }
+    }
   }
 
   private cycleThrowable(): void {

@@ -25,6 +25,9 @@ export interface InputState {
   throwHeld?: boolean;
   throwRelease?: boolean;
   cycleThrowablePressed?: boolean;
+  leanDir?: number; // -1 izquierda (Q / ↖), 0 centro, +1 derecha (E / ↗)
+  dashPressed?: boolean;
+  jumpEdge?: boolean;
 }
 
 export class PlayerController {
@@ -42,11 +45,25 @@ export class PlayerController {
   public isMoving = false;
   public isSprinting = false;
   public isSliding = false;
+  public isDashing = false;
+  public isSlamming = false;
   public droneMode = false;
+  public leanAmount = 0; // -1..1 suavizado
+  public dashCooldown = 0;
+  public readonly dashCooldownMax = 5.0;
+  public lastDoubleJumpEvent = false;
+  public lastDashEvent = false;
+  public lastSlamImpact = false;
 
   private velX = 0;
   private velZ = 0;
   private coyoteTimer = 0;
+  private airJumpsLeft = 1;
+  private dashTimer = 0;
+  private dashDirX = 0;
+  private dashDirZ = -1;
+  private prevJumpHeld = false;
+  private prevCrouchHeld = false;
   private recoilPitch = 0;
   private extRecoilPitch = 0;
   private extRecoilYaw = 0;
@@ -91,6 +108,12 @@ export class PlayerController {
     this.isProne = false;
     this.isAiming = false;
     this.isSliding = false;
+    this.isDashing = false;
+    this.isSlamming = false;
+    this.leanAmount = 0;
+    this.dashTimer = 0;
+    this.dashCooldown = 0;
+    this.airJumpsLeft = 1;
     this.droneMode = false;
     this.recoilPitch = 0;
     this.extRecoilPitch = 0;
@@ -219,6 +242,19 @@ export class PlayerController {
 
     let impactVelY = this.velocityY;
     let jumpEdge = false;
+    let doubleJumpEdge = false;
+    this.lastDoubleJumpEvent = false;
+    this.lastDashEvent = false;
+    this.lastSlamImpact = false;
+
+    const jumpTrigger = Boolean(input.jumpEdge || (input.jumpPressed && !this.prevJumpHeld));
+    this.prevJumpHeld = input.jumpPressed;
+    const crouchTrigger = input.crouch && !this.prevCrouchHeld;
+    this.prevCrouchHeld = input.crouch;
+
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    const targetLean = !this.isAirDropping() && !this.isProne ? THREE.MathUtils.clamp(input.leanDir ?? 0, -1, 1) : 0;
+    this.leanAmount = THREE.MathUtils.damp(this.leanAmount, targetLean, 14, dt);
 
     if (this.isFreefalling || this.isParachuting) {
       const floorY = this.getGroundHeightAt(this.position.x, this.position.z, this.position.y, surfaces);
@@ -285,10 +321,38 @@ export class PlayerController {
         : 5.6;
       const maxSpeed = baseSpeed * this.movementFeel.out.speedMultiplier;
 
-      const targetVx = hasMove ? this.vMoveDir.x * maxSpeed * throttle : 0;
-      const targetVz = hasMove ? this.vMoveDir.z * maxSpeed * throttle : 0;
-      this.velX = THREE.MathUtils.damp(this.velX, targetVx, hasMove ? 14 : 18, dt);
-      this.velZ = THREE.MathUtils.damp(this.velZ, targetVz, hasMove ? 14 : 18, dt);
+      // ⚡ IMPULSO RELÁMPAGO (DASH dramático estilo Tatsuya / Apex)
+      if (input.dashPressed && this.dashCooldown <= 0 && !this.isProne) {
+        this.dashTimer = 0.25;
+        this.dashCooldown = this.dashCooldownMax;
+        this.isDashing = true;
+        this.isSlamming = false;
+        this.lastDashEvent = true;
+        if (hasMove) {
+          this.dashDirX = this.vMoveDir.x;
+          this.dashDirZ = this.vMoveDir.z;
+        } else {
+          this.dashDirX = this.vForward.x;
+          this.dashDirZ = this.vForward.z;
+        }
+        this.velX = this.dashDirX * 22.5;
+        this.velZ = this.dashDirZ * 22.5;
+        if (!this.isGrounded && this.velocityY < 1.5) this.velocityY = 1.5;
+      }
+
+      if (this.dashTimer > 0) {
+        this.dashTimer = Math.max(0, this.dashTimer - dt);
+        this.isDashing = this.dashTimer > 0;
+        const dashSpd = 22.5 * (0.55 + 0.45 * (this.dashTimer / 0.25));
+        this.velX = this.dashDirX * dashSpd;
+        this.velZ = this.dashDirZ * dashSpd;
+      } else {
+        this.isDashing = false;
+        const targetVx = hasMove ? this.vMoveDir.x * maxSpeed * throttle : 0;
+        const targetVz = hasMove ? this.vMoveDir.z * maxSpeed * throttle : 0;
+        this.velX = THREE.MathUtils.damp(this.velX, targetVx, hasMove ? 14 : 18, dt);
+        this.velZ = THREE.MathUtils.damp(this.velZ, targetVz, hasMove ? 14 : 18, dt);
+      }
 
       unstick(this.position, this.radius, colliders, surfaces); // roce al bajar de un techo
 
@@ -299,11 +363,15 @@ export class PlayerController {
         this.position.x = nextX;
       } else {
         this.velX = 0;
+        this.dashTimer = 0;
+        this.isDashing = false;
       }
       if (!this.collidesAt(this.position.x, nextZ, this.position.y, colliders)) {
         this.position.z = nextZ;
       } else {
         this.velZ = 0;
+        this.dashTimer = 0;
+        this.isDashing = false;
       }
 
       // Altura del suelo / escalera metálica / puente / terraza de Guayaquil
@@ -311,31 +379,58 @@ export class PlayerController {
 
       if (this.isGrounded) {
         this.coyoteTimer = 0.1;
+        this.airJumpsLeft = 1;
       } else {
         this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       }
 
-      if (input.jumpPressed && this.coyoteTimer > 0 && !this.isProne) {
+      if (jumpTrigger && this.coyoteTimer > 0 && !this.isProne) {
+        // Primer salto normal
         this.velocityY = 7.9;
         this.isGrounded = false;
+        this.isSlamming = false;
         this.coyoteTimer = 0;
         jumpEdge = true;
+      } else if (jumpTrigger && !this.isGrounded && this.airJumpsLeft > 0 && !this.isProne) {
+        // 🚀 DOBLE SALTO AÉREO DRAMÁTICO (llega hasta balcones y techos con voltereta!)
+        this.velocityY = 9.4;
+        this.airJumpsLeft -= 1;
+        this.isSlamming = false;
+        doubleJumpEdge = true;
+        this.lastDoubleJumpEvent = true;
+        if (hasMove) {
+          this.velX = this.vMoveDir.x * Math.max(7.2, Math.hypot(this.velX, this.velZ));
+          this.velZ = this.vMoveDir.z * Math.max(7.2, Math.hypot(this.velX, this.velZ));
+        }
       }
 
-      this.velocityY -= 22 * dt;
+      // 💥 GOLPE AÉREO (GROUND SLAM): presionar Agacharse en el aire desde altura!
+      if (!this.isGrounded && !this.isSlamming && crouchTrigger && this.position.y - groundY > 1.35) {
+        this.isSlamming = true;
+        this.dashTimer = 0;
+        this.isDashing = false;
+        this.velocityY = -24.0;
+      }
+
+      this.velocityY -= (this.isSlamming ? 34 : 22) * dt;
       impactVelY = this.velocityY;
       this.position.y += this.velocityY * dt;
 
       if (this.position.y <= groundY) {
+        if (this.isSlamming) {
+          this.lastSlamImpact = true;
+          this.isSlamming = false;
+        }
         this.position.y = groundY;
         this.velocityY = 0;
         this.isGrounded = true;
+        this.airJumpsLeft = 1;
       } else if (this.isGrounded && this.position.y - groundY < 0.65 && this.velocityY <= 0) {
         // Pegado suave al bajar escaleras
         this.position.y = groundY;
         this.velocityY = 0;
       } else {
-        this.isGrounded = false; // salió del borde: ya no puede saltar en el aire
+        this.isGrounded = false; // salió del borde
       }
 
       if (input.fireHeld || this.isAiming) {
@@ -366,9 +461,23 @@ export class PlayerController {
       velY: impactVelY,
       jumpEdge,
       yawDelta,
+      leanPeek: this.leanAmount,
+      dashing: this.isDashing,
+      slamming: this.isSlamming,
+      doubleJumpEdge,
     });
 
-    const targetFov = this.isAiming ? adsFov : this.isSliding ? 74 : this.isSprinting ? 72 : this.isFreefalling ? 75 : 65;
+    const targetFov = this.isAiming
+      ? adsFov
+      : this.isDashing
+      ? 80
+      : this.isSliding
+      ? 74
+      : this.isSprinting
+      ? 72
+      : this.isFreefalling
+      ? 75
+      : 65;
     this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 11, dt);
     if (Math.abs(camera.fov - this.currentFov) > 0.05) {
       camera.fov = this.currentFov;
@@ -390,12 +499,13 @@ export class PlayerController {
         : this.isCrouching
         ? 1.42
         : baseHead;
-    const shoulderRight = this.isFreefalling || this.isParachuting ? 0 : this.isAiming ? 0.6 : 0.72;
+    const shoulderRight =
+      (this.isFreefalling || this.isParachuting ? 0 : this.isAiming ? 0.6 : 0.72) + this.leanAmount * 0.56;
     const feelCamY = this.isAirDropping() ? 0 : this.movementFeel.out.cameraY;
 
     this.vFocus.set(
       this.position.x + this.vCamRight.x * shoulderRight,
-      this.position.y + camHeight + feelCamY,
+      this.position.y + camHeight + feelCamY - Math.abs(this.leanAmount) * 0.08,
       this.position.z + this.vCamRight.z * shoulderRight,
     );
 
@@ -411,8 +521,9 @@ export class PlayerController {
     this.vLookPoint.copy(this.vFocus).addScaledVector(this.vCamForward, 18);
     this.vLookPoint.y -= Math.sin(effectivePitch) * 9;
     camera.lookAt(this.vLookPoint);
-    if (!this.isAirDropping() && Math.abs(this.movementFeel.out.cameraRoll) > 1e-4) {
-      camera.rotateZ(this.movementFeel.out.cameraRoll);
+    const totalRoll = (this.isAirDropping() ? 0 : this.movementFeel.out.cameraRoll) - this.leanAmount * 0.11;
+    if (Math.abs(totalRoll) > 1e-4) {
+      camera.rotateZ(totalRoll);
     }
   }
 

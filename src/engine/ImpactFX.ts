@@ -220,6 +220,62 @@ export class ImpactFX {
     }
   }
 
+  public powerBurst(pos: THREE.Vector3, kind: 'double_jump' | 'dash' | 'slam'): void {
+    if (kind === 'double_jump') {
+      for (let i = 0; i < 14; i++) {
+        const ang = (i / 14) * Math.PI * 2;
+        const spd = 3.2 + Math.random() * 2.2;
+        this.emit(
+          pos.x,
+          pos.y + 0.12,
+          pos.z,
+          Math.cos(ang) * spd,
+          -0.6 + Math.random() * 1.1,
+          Math.sin(ang) * spd,
+          0.26 + Math.random() * 0.14,
+          1.25,
+          3.5,
+          i % 2 === 0 ? 0x38bdf8 : 0xe0f2fe,
+        );
+      }
+    } else if (kind === 'dash') {
+      for (let i = 0; i < 16; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2.0 + Math.random() * 4.2;
+        this.emit(
+          pos.x,
+          pos.y + 0.85,
+          pos.z,
+          Math.cos(ang) * spd,
+          0.6 + Math.random() * 2.0,
+          Math.sin(ang) * spd,
+          0.22 + Math.random() * 0.16,
+          1.2,
+          4.0,
+          i % 2 === 0 ? 0x22d3ee : 0xfacc15,
+        );
+      }
+    } else {
+      // Golpe Aéreo (Ground Slam): onda expansiva radial épica
+      for (let i = 0; i < 28; i++) {
+        const ang = (i / 28) * Math.PI * 2;
+        const spd = 5.5 + Math.random() * 4.8;
+        this.emit(
+          pos.x,
+          pos.y + 0.2,
+          pos.z,
+          Math.cos(ang) * spd,
+          2.2 + Math.random() * 3.8,
+          Math.sin(ang) * spd,
+          0.38 + Math.random() * 0.24,
+          1.6,
+          14,
+          i % 3 === 0 ? 0xfacc15 : i % 3 === 1 ? 0xec4899 : 0x38bdf8,
+        );
+      }
+    }
+  }
+
   public update(dt: number): void {
     if (this.activeCount === 0 && !this.colorDirty) return;
     let dirtyMatrix = false;

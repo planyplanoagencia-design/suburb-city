@@ -106,6 +106,21 @@ class SoundFXManager {
     this.tone(240, 95, 0.18, 'triangle', 0.085);
   }
 
+  public playDoubleJump(): void {
+    this.tone(320, 780, 0.14, 'sine', 0.13);
+    this.tone(540, 1080, 0.12, 'triangle', 0.1, 0.04);
+  }
+
+  public playDash(): void {
+    this.tone(680, 220, 0.16, 'sawtooth', 0.12);
+    this.tone(920, 420, 0.14, 'sine', 0.1, 0.02);
+  }
+
+  public playSlam(): void {
+    this.tone(175, 38, 0.28, 'sawtooth', 0.18);
+    this.tone(420, 90, 0.18, 'triangle', 0.14, 0.03);
+  }
+
   public playThrow(): void {
     this.tone(260, 520, 0.09, 'sine', 0.09);
   }

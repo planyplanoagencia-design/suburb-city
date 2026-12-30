@@ -66,6 +66,9 @@ export class HudUI {
   private readonly throwIconEl = document.getElementById('hud-throw-icon')!;
   private readonly throwCountEl = document.getElementById('hud-throw-count')!;
   private readonly tbtnThrowEl = document.getElementById('tbtn-throw')!;
+  private readonly dashTextEl = document.getElementById('hud-dash-cd')!;
+  private readonly dashBtnEl = document.getElementById('btn-use-dash')!;
+  private readonly tbtnDashEl = document.getElementById('tbtn-dash')!;
   private readonly crosshairEl = document.getElementById('crosshair')!;
   private readonly bagLevelEl = document.getElementById('hud-bag-level')!;
   private readonly droneOverlayEl = document.getElementById('drone-overlay')!;
@@ -131,6 +134,15 @@ export class HudUI {
   public setCrosshairGap(gap01: number): void {
     const px = (Math.max(0, Math.min(1, gap01)) * 12).toFixed(1);
     this.crosshairEl.style.setProperty('--ch-gap', `${px}px`);
+  }
+
+  public setDashCooldown(sec: number): void {
+    const ready = sec <= 0.05;
+    const label = ready ? 'LISTO' : `${Math.ceil(sec)}s`;
+    this.dashTextEl.textContent = label;
+    this.dashBtnEl.classList.toggle('cooling', !ready);
+    this.tbtnDashEl.textContent = ready ? '⚡' : `${Math.ceil(sec)}s`;
+    this.tbtnDashEl.classList.toggle('cooling', !ready);
   }
 
   public spawnDamageNumber(screenX: number, screenY: number, amount: number, headshot: boolean): void {
