@@ -1339,8 +1339,8 @@ select:focus {
 }
 
 .tbtn-aim { right: 12px; bottom: 124px; width: 52px; height: 52px; border-color: var(--accent); color: #fef08a; }
-.tbtn-lean-l { right: 136px; bottom: 164px; width: 40px; height: 40px; font-size: 14px; border-color: #38bdf8; }
-.tbtn-lean-r { right: 90px; bottom: 164px; width: 40px; height: 40px; font-size: 14px; border-color: #38bdf8; }
+.tbtn-lean-l { right: 178px; bottom: 170px; width: 40px; height: 40px; font-size: 14px; border-color: #38bdf8; }
+.tbtn-lean-r { right: 130px; bottom: 170px; width: 40px; height: 40px; font-size: 14px; border-color: #38bdf8; }
 .tbtn-dash { right: 14px; bottom: 184px; width: 46px; height: 46px; font-size: 15px; background: rgba(14, 165, 233, 0.85); border-color: #fef08a; color: #fef08a; }
 .tbtn-jump { right: 86px; bottom: 112px; width: 50px; height: 50px; }
 .tbtn-crouch { right: 90px; bottom: 54px; width: 48px; height: 48px; }
@@ -1647,8 +1647,8 @@ select:focus {
   .tbtn-sprint { right: 136px; bottom: 4px; }
   .tbtn-reload { right: 142px; bottom: 54px; }
   .tbtn-loot { right: 146px; bottom: 106px; }
-  .tbtn-drone { right: 72px; bottom: 160px; }
-  .tbtn-lean-l { right: 170px; bottom: 160px; width: 38px; height: 38px; }
-  .tbtn-lean-r { right: 126px; bottom: 160px; width: 38px; height: 38px; }
+  .tbtn-drone { right: 74px; bottom: 164px; }
+  .tbtn-lean-l { right: 174px; bottom: 164px; width: 38px; height: 38px; }
+  .tbtn-lean-r { right: 128px; bottom: 164px; width: 38px; height: 38px; }
   .tbtn-dash { right: 14px; bottom: 184px; width: 44px; height: 44px; }
 }
