@@ -58,8 +58,8 @@ export class GameEngine {
   private planePropR: THREE.Mesh;
   private planeProgress = 0;
   private planeActive = false;
-  private readonly planeStart = new THREE.Vector3(-54, 46, 38);
-  private readonly planeEnd = new THREE.Vector3(54, 46, -38);
+  private readonly planeStart = new THREE.Vector3(-48, 38, -31);
+  private readonly planeEnd = new THREE.Vector3(48, 38, 12);
   private readonly planePos = new THREE.Vector3();
 
   private localRig: AvatarRig | null = null;
@@ -282,7 +282,7 @@ export class GameEngine {
     this.net.joinRoom(settings.roomCode, settings.mode, settings.appearance);
     this.controls.setEnabled(true);
     this.hud.show();
-    this.hud.showToast(`Avión sobre Guayaquil • Sala ${settings.roomCode} • ¡Elige dónde saltar!`, 3.4);
+    this.hud.showToast(`Avión sobre el Callejón de Chambers • ¡Salta con tu bando y ataca La 19!`, 3.4);
 
     this.running = true;
     this.lastTime = performance.now();

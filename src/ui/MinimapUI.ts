@@ -39,18 +39,22 @@ export class MinimapUI {
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(0, 0, w, h);
 
-    // Estero Salado en el borde NORTE (z=-62..-40, igual que la foto satelital de Chambers!)
+    // Estero Salado en el borde NORTE (z=-62..-41.5, dejando franja para las casas del Callejón)
     ctx.fillStyle = '#0e7490';
-    ctx.fillRect(0, 0, w, toY(-40));
+    ctx.fillRect(0, 0, w, toY(-41.5));
 
-    // Calles reales compactas: Chambers (z=-31), Jaime Puig (z=+26), Calle 20 (x=-24), Calle 19 (x=+24)
+    // Calles reales compactas: Chambers pavimentada, Callejón terroso, Jaime Puig, La 20 y La 19
     ctx.fillStyle = '#334155';
-    ctx.fillRect(0, toY(-36.3), w, 10.6 * scale); // Chambers
+    ctx.fillRect(toX(-29), toY(-36.3), 91 * scale, 10.6 * scale); // Chambers (este de La 20)
     ctx.fillRect(0, toY(21.1), w, 9.8 * scale); // Jaime Puig Arosemena
-    ctx.fillRect(toX(-29.1), toY(-40), 10.2 * scale, h); // Calle 20 (Genaro Cucalón)
-    ctx.fillRect(toX(18.9), toY(-40), 10.2 * scale, h); // Calle 19 (Samborondón)
+    ctx.fillRect(toX(-29.1), toY(-41.5), 10.2 * scale, h); // Calle 20 (Genaro Cucalón)
+    ctx.fillRect(toX(18.9), toY(-41.5), 10.2 * scale, h); // Calle 19 (Samborondón)
 
-    // Callejón de Chambers en cruz cortando la manzana central (z=-2 y x=0)
+    // Callejón de Chambers (tierra/ripio al oeste de La 20 — Base Bando Aliado)
+    ctx.fillStyle = '#8b806c';
+    ctx.fillRect(toX(-58), toY(-36.1), 29 * scale, 10.2 * scale);
+
+    // Pasajes cruzando La Cuadra del Medio (entre 19 y 20)
     ctx.fillStyle = '#64748b';
     ctx.fillRect(toX(-21), toY(-4.2), 42 * scale, 4.4 * scale);
     ctx.fillRect(toX(-2.2), toY(-28.5), 4.4 * scale, 52 * scale);
@@ -65,14 +69,14 @@ export class MinimapUI {
       ctx.fillRect(toX(b.x - b.w / 2), toY(b.z - b.d / 2), b.w * scale, b.d * scale);
     }
 
-    // Ruta del avión si sigue volando
+    // Ruta del avión si sigue volando (desde Callejón de Chambers cruzando La Cuadra hacia La 19)
     if (planePos) {
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.7)';
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(toX(-54), toY(38));
-      ctx.lineTo(toX(54), toY(-38));
+      ctx.moveTo(toX(-48), toY(-31));
+      ctx.lineTo(toX(48), toY(12));
       ctx.stroke();
       ctx.setLineDash([]);
     }

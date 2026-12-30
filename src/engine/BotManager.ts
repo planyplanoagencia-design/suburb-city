@@ -342,10 +342,12 @@ export class BotManager {
             playerPos.z + (Math.random() - 0.5) * 10,
           );
         } else {
+          // Rivales de La 19 avanzan tácticamente a disputar La Cuadra del Medio (entre 19 y 20)
+          const pushMid = b.pos.x > 16 ? -10 : 0;
           b.targetPos.set(
-            THREE.MathUtils.clamp(b.pos.x + (Math.random() - 0.5) * 24, -patrolLim, patrolLim),
+            THREE.MathUtils.clamp(b.pos.x + pushMid + (Math.random() - 0.5) * 20, -patrolLim, patrolLim),
             0,
-            THREE.MathUtils.clamp(b.pos.z + (Math.random() - 0.5) * 24, -patrolLim, patrolLim),
+            THREE.MathUtils.clamp(b.pos.z + (Math.random() - 0.5) * 22, -34, 34),
           );
         }
       }

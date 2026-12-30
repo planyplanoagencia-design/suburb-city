@@ -380,6 +380,97 @@ export function getAlleyConcreteTexture(repeatX = 2, repeatY = 10): THREE.Canvas
   return clone;
 }
 
+/** Calzada terrosa/lastrada real del Callejón de Chambers (tierra compacta, ripio y parches de cemento). */
+export function getDirtAlleyTexture(repeatX = 4, repeatY = 1): THREE.CanvasTexture {
+  const tex = makeTex('dirt_alley_chambers_v1', 256, (ctx, s) => {
+    ctx.fillStyle = '#948b79';
+    ctx.fillRect(0, 0, s, s);
+    // Franja central de cemento desgastado y bordes de ripio cálido (como la foto real de Chambers)
+    ctx.fillStyle = 'rgba(166, 162, 152, 0.42)';
+    ctx.fillRect(0, s * 0.22, s, s * 0.56);
+    ctx.fillStyle = 'rgba(138, 108, 72, 0.34)';
+    ctx.fillRect(0, 0, s, s * 0.22);
+    ctx.fillRect(0, s * 0.78, s, s * 0.22);
+    // Piedrilla, polvo y huellas de tricimoto/camioneta
+    for (let i = 0; i < 2600; i++) {
+      const x = (i * 67) % s;
+      const y = (i * 113) % s;
+      const tone = (i * 31) % 3;
+      ctx.fillStyle =
+        tone === 0 ? 'rgba(214, 204, 184, 0.35)' : tone === 1 ? 'rgba(92, 76, 56, 0.32)' : 'rgba(64, 62, 58, 0.24)';
+      ctx.fillRect(x, y, 2 + (i % 2), 2);
+    }
+    ctx.fillStyle = 'rgba(72, 66, 56, 0.22)';
+    ctx.fillRect(0, s * 0.34, s, 10);
+    ctx.fillRect(0, s * 0.62, s, 10);
+  });
+  const clone = tex.clone();
+  clone.needsUpdate = true;
+  clone.wrapS = THREE.RepeatWrapping;
+  clone.wrapT = THREE.RepeatWrapping;
+  clone.repeat.set(repeatX, repeatY);
+  return clone;
+}
+
+/** Fachada pastel con zócalo inferior de piedra/ladrillo rústico (casa rosada y pilar del Callejón de Chambers). */
+export function getStoneWainscotWallTexture(hexColor: string): THREE.CanvasTexture {
+  return makeTex(`wall_stone_${hexColor}`, 256, (ctx, s) => {
+    ctx.fillStyle = hexColor;
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 450; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.035)' : 'rgba(255,255,255,0.05)';
+      ctx.fillRect((i * 59) % s, (i * 89) % s, 3, 3);
+    }
+    // Zócalo inferior de piedra/ladrillo ocre-café (tercio inferior de la pared)
+    const startY = Math.floor(s * 0.64);
+    ctx.fillStyle = '#8b5e3c';
+    ctx.fillRect(0, startY, s, s - startY);
+    const tones = ['#a46f48', '#7b4f31', '#b6855c', '#6e472d', '#c49870'];
+    let row = 0;
+    for (let y = startY; y < s; y += 16) {
+      const off = (row++ % 2) * 18;
+      for (let x = -18 + off; x < s; x += 36) {
+        ctx.fillStyle = tones[Math.abs(x * 7 + y * 13) % tones.length];
+        ctx.fillRect(x + 2, y + 2, 32, 12);
+      }
+    }
+    // Borde superior del zócalo
+    ctx.fillStyle = '#d6d3cb';
+    ctx.fillRect(0, startY - 3, s, 4);
+  });
+}
+
+/** Compuerta trasera clásica de camioneta roja con letras blancas "DATSUN" (foto real del Callejón). */
+export function getDatsunTailgateTexture(): THREE.CanvasTexture {
+  const key = 'datsun_tailgate_v1';
+  const existing = cache.get(key);
+  if (existing) return existing;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#7c1d24';
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.fillStyle = '#5e141a';
+  ctx.fillRect(8, 8, 240, 80);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '900 38px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('DATSUN', 128, 46);
+  // Luces traseras a los lados
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(8, 22, 16, 46);
+  ctx.fillRect(232, 22, 16, 46);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(8, 52, 16, 16);
+  ctx.fillRect(232, 52, 16, 16);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set(key, tex);
+  return tex;
+}
+
 export function getSkyGradientTexture(): THREE.CanvasTexture {
   const key = 'guayaquil_sky_grad_v2';
   const existing = cache.get(key);
