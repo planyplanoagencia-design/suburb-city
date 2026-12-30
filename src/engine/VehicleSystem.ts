@@ -343,18 +343,17 @@ export class VehicleSystem {
     rearBack.position.set(0, 1.05, -0.92);
     g.add(driverSeat, driverBack, rearBench, rearBack);
 
-    // Techo de carpa café-topo clásico + panel trasero con ventanita
+    // Techo de carpa café-topo con cortina trasera enrollada arriba (para ver a tus 2 aliados disparando atrás!)
     const roof = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.14, 2.38), canopyMat);
     roof.position.set(0, 1.94, -0.02);
-    const rearCanopy = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.88, 0.12), canopyMat);
-    rearCanopy.position.set(0, 1.48, -1.22);
-    const rearWin = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.36, 0.15), glassMat);
-    rearWin.position.set(0, 1.56, -1.22);
+    const rolledRearCanvas = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.42, 8), canopyMat);
+    rolledRearCanvas.rotation.z = Math.PI / 2;
+    rolledRearCanvas.position.set(0, 1.82, -1.16);
     const postRearL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.92, 0.12), canopyMat);
-    postRearL.position.set(-0.67, 1.46, -0.95);
+    postRearL.position.set(-0.67, 1.46, -1.12);
     const postRearR = postRearL.clone();
     postRearR.position.x = 0.67;
-    g.add(roof, rearCanopy, rearWin, postRearL, postRearR);
+    g.add(roof, rolledRearCanvas, postRearL, postRearR);
 
     // 3 Ruedas reales (1 delantera central + 2 traseras con rines)
     const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.2, 8);
