@@ -24,26 +24,33 @@ function makeTex(key: string, size: number, draw: (ctx: CanvasRenderingContext2D
 }
 
 export function getAsphaltTexture(repeatX = 1, repeatY = 1): THREE.CanvasTexture {
-  const tex = makeTex('asphalt_base', 256, (ctx, s) => {
-    ctx.fillStyle = '#343c47';
+  const tex = makeTex('asphalt_gye_v2', 256, (ctx, s) => {
+    // Asfalto gris medio lavado por el sol de Guayaquil (como Street View de Genaro Cucalón y Chambers)
+    ctx.fillStyle = '#626870';
     ctx.fillRect(0, 0, s, s);
-    // Grano de asfalto costeño
-    for (let i = 0; i < 1600; i++) {
+    // Variación tonal sutil y grano mineral
+    for (let i = 0; i < 2200; i++) {
       const x = (i * 73) % s;
       const y = (i * 137) % s;
-      const v = 42 + ((i * 29) % 28);
-      ctx.fillStyle = `rgb(${v},${v + 4},${v + 9})`;
+      const v = 82 + ((i * 29) % 34);
+      ctx.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
       ctx.fillRect(x, y, 2, 2);
     }
-    // Grietas sutiles
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-    ctx.lineWidth = 1.5;
+    // Parche de asfalto más oscuro + polvo leve en bordes
+    ctx.fillStyle = 'rgba(42, 47, 54, 0.24)';
+    ctx.fillRect(28, 96, 84, 62);
+    ctx.fillStyle = 'rgba(180, 174, 162, 0.16)';
+    ctx.fillRect(0, 0, 18, s);
+    ctx.fillRect(s - 18, 0, 18, s);
+    // Grietas finas reales
+    ctx.strokeStyle = 'rgba(30, 35, 42, 0.42)';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(20, 40);
-    ctx.lineTo(75, 85);
-    ctx.lineTo(130, 70);
-    ctx.moveTo(170, 180);
-    ctx.lineTo(225, 230);
+    ctx.moveTo(22, 38);
+    ctx.lineTo(80, 88);
+    ctx.lineTo(138, 72);
+    ctx.moveTo(164, 176);
+    ctx.lineTo(226, 224);
     ctx.stroke();
   });
   const clone = tex.clone();
@@ -56,12 +63,13 @@ export function getAsphaltTexture(repeatX = 1, repeatY = 1): THREE.CanvasTexture
 
 export function getSidewalkTexture(repeatX = 24, repeatY = 24): THREE.CanvasTexture {
   return makeTex(
-    `sidewalk_${repeatX}_${repeatY}`,
+    `sidewalk_gye_v2_${repeatX}_${repeatY}`,
     128,
     (ctx, s) => {
-      ctx.fillStyle = '#a3aab3';
+      // Acera de hormigón cálido desgastado de Guayaquil
+      ctx.fillStyle = '#b6b3aa';
       ctx.fillRect(0, 0, s, s);
-      ctx.strokeStyle = '#7e8792';
+      ctx.strokeStyle = '#8b8a84';
       ctx.lineWidth = 2;
       ctx.strokeRect(1, 1, s - 2, s - 2);
       ctx.beginPath();
@@ -70,8 +78,8 @@ export function getSidewalkTexture(repeatX = 24, repeatY = 24): THREE.CanvasText
       ctx.moveTo(0, s / 2);
       ctx.lineTo(s, s / 2);
       ctx.stroke();
-      for (let i = 0; i < 180; i++) {
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+      for (let i = 0; i < 220; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(30,30,28,0.09)';
         ctx.fillRect((i * 47) % s, (i * 83) % s, 3, 3);
       }
     },
@@ -116,21 +124,93 @@ export function getHouseWallTexture(hexColor: string, isBlock = false): THREE.Ca
   });
 }
 
-export function getZincRoofTexture(): THREE.CanvasTexture {
-  return makeTex('zinc_roof', 128, (ctx, s) => {
-    ctx.fillStyle = '#9aa5b1';
+export function getZincRoofTexture(rusty = false): THREE.CanvasTexture {
+  return makeTex(
+    rusty ? 'zinc_roof_rusty' : 'zinc_roof_silver',
+    128,
+    (ctx, s) => {
+      ctx.fillStyle = rusty ? '#8f5d42' : '#9ca5af';
+      ctx.fillRect(0, 0, s, s);
+      for (let x = 0; x < s; x += 8) {
+        ctx.fillStyle = rusty ? '#a87456' : '#cbd5e1';
+        ctx.fillRect(x, 0, 3, s);
+        ctx.fillStyle = rusty ? '#633c29' : '#64748b';
+        ctx.fillRect(x + 4, 0, 2, s);
+      }
+      ctx.fillStyle = rusty ? 'rgba(120, 48, 18, 0.36)' : 'rgba(146, 64, 14, 0.24)';
+      ctx.fillRect(10, 8, 40, 52);
+      ctx.fillRect(68, 56, 46, 56);
+    },
+    2,
+    2,
+  );
+}
+
+/** Puerta metálica residencial con reja protectora exterior (como las casas de La 20 y Chambers). */
+export function getBarredDoorTexture(): THREE.CanvasTexture {
+  return makeTex('barred_door_gye', 128, (ctx, s) => {
+    ctx.fillStyle = '#d6d3cb';
     ctx.fillRect(0, 0, s, s);
-    for (let x = 0; x < s; x += 8) {
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(x, 0, 3, s);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(x + 4, 0, 2, s);
+    ctx.fillStyle = '#b9b4a8';
+    ctx.fillRect(14, 12, s - 28, s - 20);
+    // Reja metálica de seguridad con leves marcas de uso
+    ctx.strokeStyle = '#4b3b34';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, s - 12, s - 12);
+    for (let x = 22; x < s - 10; x += 18) {
+      ctx.beginPath();
+      ctx.moveTo(x, 6);
+      ctx.lineTo(x, s - 6);
+      ctx.stroke();
     }
-    // Parches sutiles de óxido tropical costeño
-    ctx.fillStyle = 'rgba(146, 64, 14, 0.28)';
-    ctx.fillRect(14, 10, 34, 48);
-    ctx.fillRect(72, 62, 42, 52);
-  }, 2, 2);
+    for (let y = 36; y < s; y += 36) {
+      ctx.beginPath();
+      ctx.moveTo(6, y);
+      ctx.lineTo(s - 6, y);
+      ctx.stroke();
+    }
+  });
+}
+
+/** Portón negro de hierro de garaje/patio (referencia real de Chambers 20 y). */
+export function getIronGateTexture(): THREE.CanvasTexture {
+  return makeTex('iron_gate_black', 128, (ctx, s) => {
+    ctx.fillStyle = '#181b20';
+    ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#262b33';
+    for (let x = 4; x < s; x += 16) {
+      ctx.fillRect(x, 6, 10, s - 12);
+    }
+    ctx.fillStyle = '#0f1115';
+    ctx.fillRect(s / 2 - 2, 0, 4, s);
+    ctx.fillRect(0, s * 0.48, s, 5);
+  });
+}
+
+/** Calcomanía frontal "MOTO TAXI" de la Tricimoto amarilla real de Guayaquil. */
+export function getMotoTaxiDecalTexture(): THREE.CanvasTexture {
+  const key = 'moto_taxi_decal';
+  const existing = cache.get(key);
+  if (existing) return existing;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = '#18181b';
+  ctx.font = '900 36px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('MOTO TAXI', 128, 34);
+  // Direccionales naranjas a los lados
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(6, 18, 22, 26);
+  ctx.fillRect(228, 18, 22, 26);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set(key, tex);
+  return tex;
 }
 
 export function getWindowGrilleTexture(): THREE.CanvasTexture {

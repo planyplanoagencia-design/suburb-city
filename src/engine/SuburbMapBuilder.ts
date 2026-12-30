@@ -5,9 +5,11 @@ import {
   getAlleyConcreteTexture,
   getAsphaltTexture,
   getAwningTexture,
+  getBarredDoorTexture,
   getCourtTexture,
   getEsteroWaterTexture,
   getHouseWallTexture,
+  getIronGateTexture,
   getShopShutterTexture,
   getSidewalkTexture,
   getWindowGrilleTexture,
@@ -71,7 +73,10 @@ export function buildSuburbMap(): MapBuildResult {
   group.add(ground);
 
   // Materiales compartidos (fusionados por mergeStatic en pocos draw calls)
-  const zincMat = new THREE.MeshLambertMaterial({ map: getZincRoofTexture() });
+  const zincMat = new THREE.MeshLambertMaterial({ map: getZincRoofTexture(false) });
+  const zincRustMat = new THREE.MeshLambertMaterial({ map: getZincRoofTexture(true) });
+  const doorMat = new THREE.MeshLambertMaterial({ map: getBarredDoorTexture() });
+  const gateMat = new THREE.MeshLambertMaterial({ map: getIronGateTexture() });
   const slabMat = new THREE.MeshLambertMaterial({ color: '#94a3b8' });
   const winMat = new THREE.MeshLambertMaterial({ map: getWindowGrilleTexture() });
   const shutterMat = new THREE.MeshLambertMaterial({ map: getShopShutterTexture() });
@@ -139,7 +144,7 @@ export function buildSuburbMap(): MapBuildResult {
   });
 
   // 3. RED VIAL COMPACTA Y REAL (Chambers, Genaro Cucalón/La 20, Samborondón/La 19, Jaime Puig Arosemena)
-  const addRoad = (x: number, z: number, w: number, d: number, vertical: boolean) => {
+  const addRoad = (x: number, z: number, w: number, d: number, vertical: boolean, hasDashes = false) => {
     const roadMat = new THREE.MeshLambertMaterial({
       map: getAsphaltTexture(vertical ? 1 : 9, vertical ? 9 : 1),
       polygonOffset: true,
@@ -151,16 +156,17 @@ export function buildSuburbMap(): MapBuildResult {
     road.position.set(x, vertical ? 0.036 : 0.024, z);
     group.add(road);
 
+    // En Guayaquil solo la vía principal (Chambers) lleva rayado sutil; las calles residenciales son asfalto gris real
+    if (!hasDashes) return;
     const len = vertical ? d : w;
-    const count = Math.floor(len / 7.5);
+    const count = Math.floor(len / 8.5);
     for (let i = 0; i < count; i++) {
-      const offset = -len / 2 + 3.5 + i * 7.5;
+      const offset = -len / 2 + 4 + i * 8.5;
       const worldCoord = (vertical ? z : x) + offset;
-      // Dejar limpias las intersecciones principales
       if (vertical && (Math.abs(worldCoord + 31) < 6.5 || Math.abs(worldCoord - 26) < 6.5)) continue;
       if (!vertical && (Math.abs(worldCoord + 24) < 6.5 || Math.abs(worldCoord - 24) < 6.5)) continue;
       const dash = new THREE.Mesh(
-        new THREE.PlaneGeometry(vertical ? 0.22 : 2.9, vertical ? 2.9 : 0.22),
+        new THREE.PlaneGeometry(vertical ? 0.18 : 2.6, vertical ? 2.6 : 0.18),
         stripeMat,
       );
       dash.rotation.x = -Math.PI / 2;
@@ -169,14 +175,14 @@ export function buildSuburbMap(): MapBuildResult {
     }
   };
 
-  // Calle Chambers (E-O junto al Estero, z = -31)
-  addRoad(0, -31, MAP_HALF_SIZE * 2, 10.6, false);
+  // Calle Chambers (E-O principal junto al Estero, z = -31)
+  addRoad(0, -31, MAP_HALF_SIZE * 2, 10.6, false, true);
   // Calle Jaime Puig Arosemena (E-O paralela sur, z = +26)
-  addRoad(0, 26, MAP_HALF_SIZE * 2, 9.8, false);
+  addRoad(0, 26, MAP_HALF_SIZE * 2, 9.8, false, false);
   // Calle 20 — Genaro Cucalón Jiménez (N-S, x = -24) — BARRIO LA 20
-  addRoad(-24, 11, 10.2, 102, true);
+  addRoad(-24, 11, 10.2, 102, true, false);
   // Calle 19 — Samborondón (N-S, x = +24) — BARRIO LA 19
-  addRoad(24, 11, 10.2, 102, true);
+  addRoad(24, 11, 10.2, 102, true, false);
 
   // 3B. CALLEJÓN DE CHAMBERS (pasaje peatonal en cruz cortando la manzana central entre La 20 y La 19!)
   const alleyEWMat = new THREE.MeshLambertMaterial({
@@ -435,32 +441,55 @@ export function buildSuburbMap(): MapBuildResult {
         y: topY,
       });
     } else {
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.6, 0.22, h.d + 0.6), zincMat);
-      roof.position.set(h.x, height + 0.14, h.z);
-      roof.rotation.z = idx % 2 === 0 ? 0.04 : -0.04;
-      group.add(roof);
+      // Techo inclinado de zinc corrugado (plateado u oxidado rojizo como en la foto satelital!) con aleros reales
+      const roofMat = idx % 2 === 0 ? zincRustMat : zincMat;
+      const roofL = new THREE.Mesh(new THREE.BoxGeometry(h.w * 0.56 + 0.5, 0.14, h.d + 0.9), roofMat);
+      roofL.position.set(h.x - h.w * 0.25, height + 0.42, h.z);
+      roofL.rotation.z = 0.2;
+      const roofR = new THREE.Mesh(new THREE.BoxGeometry(h.w * 0.56 + 0.5, 0.14, h.d + 0.9), roofMat);
+      roofR.position.set(h.x + h.w * 0.25, height + 0.42, h.z);
+      roofR.rotation.z = -0.2;
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, h.d + 0.92), steelStairMat);
+      ridge.position.set(h.x, height + 0.72, h.z);
+      group.add(roofL, roofR, ridge);
       surfaces.push({
         minX: h.x - h.w / 2,
         maxX: h.x + h.w / 2,
         minZ: h.z - h.d / 2,
         maxZ: h.z + h.d / 2,
-        y: height + 0.25,
+        y: height + 0.45,
       });
     }
 
-    // Ventanas con rejas y marcos 3D en fachadas N/S Y E/O (adiós paredes lisas en La 20 y La 19!)
+    // Ventanas con rejas y marcos 3D + puertas de reja / portones negros en planta baja (como las fotos reales!)
     for (const dirZ of [-1, 1]) {
       const fz = h.z + dirZ * (h.d / 2 + 0.05);
       for (const wx of [-h.w * 0.27, h.w * 0.27]) {
         addWindowWithFrame(h.x + wx, 1.9, fz, 'z');
         if (h.floors === 2) addWindowWithFrame(h.x + wx, 4.7, fz, 'z');
       }
+      // Puerta residencial con reja si esta cara no tiene local comercial
+      const isShopFace = h.shopSign && ((dirZ < 0 && h.shopFace === 'n') || (dirZ > 0 && h.shopFace === 's'));
+      if (!isShopFace) {
+        const door = new THREE.Mesh(
+          new THREE.BoxGeometry(idx % 3 === 0 ? 2.4 : 1.15, 2.2, 0.1),
+          idx % 3 === 0 ? gateMat : doorMat,
+        );
+        door.position.set(h.x, 1.12, fz);
+        group.add(door);
+      }
     }
     for (const dirX of [-1, 1]) {
       const fx = h.x + dirX * (h.w / 2 + 0.05);
       for (const wz of [-h.d * 0.26, h.d * 0.26]) {
         if (h.floors === 2) addWindowWithFrame(fx, 4.7, h.z + wz, 'x');
-        else addWindowWithFrame(fx, 1.9, h.z + wz, 'x');
+        addWindowWithFrame(fx, 1.9, h.z + wz, 'x');
+      }
+      const isShopFace = h.shopSign && ((dirX > 0 && h.shopFace === 'e') || (dirX < 0 && h.shopFace === 'w'));
+      if (!isShopFace) {
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 1.18), doorMat);
+        door.position.set(fx, 1.12, h.z);
+        group.add(door);
       }
     }
 
@@ -632,11 +661,19 @@ export function buildSuburbMap(): MapBuildResult {
   for (const [px, pz] of poleCoords) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 7.6, 6), poleMat);
     pole.position.set(px, 3.8, pz);
+    const crossArm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.12), darkMetalMat);
+    crossArm.position.set(px, 6.75, pz);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.1, 0.1), darkMetalMat);
-    arm.position.set(px + (px > 0 ? -0.6 : 0.6), 7.2, pz);
+    arm.position.set(px + (px > 0 ? -0.6 : 0.6), 7.25, pz);
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.22), lampGlowMat);
-    lamp.position.set(px + (px > 0 ? -1.12 : 1.12), 7.12, pz);
-    group.add(pole, arm, lamp);
+    lamp.position.set(px + (px > 0 ? -1.12 : 1.12), 7.18, pz);
+    group.add(pole, crossArm, arm, lamp);
+    // Transformador eléctrico cilíndrico en los postes de la 20 y la 19 con Chambers (como foto 3!)
+    if (Math.abs(px) === 18.5 && pz === -36.5) {
+      const trans = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.72, 8), stairTreadMat);
+      trans.position.set(px, 5.9, pz + 0.34);
+      group.add(trans);
+    }
     colliders.push({ minX: px - 0.24, maxX: px + 0.24, minY: 0, maxY: 7.6, minZ: pz - 0.24, maxZ: pz + 0.24, tag: 'pole' });
   }
 
@@ -645,15 +682,20 @@ export function buildSuburbMap(): MapBuildResult {
     [[0, -36.5], [18.5, -36.5]],
     [[-18.5, -36.5], [-29.5, -25.2]],
     [[18.5, -36.5], [29.5, -25.2]],
+    [[-18.5, -36.5], [-18.5, 20.5]],
+    [[18.5, -36.5], [18.5, 20.5]],
     [[-18.5, 20.5], [0, 20.5]],
     [[0, 20.5], [18.5, 20.5]],
   ] as Array<[[number, number], [number, number]]>) {
-    const pts = [
-      new THREE.Vector3(x1, 7.0, z1),
-      new THREE.Vector3((x1 + x2) / 2, 6.35, (z1 + z2) / 2),
-      new THREE.Vector3(x2, 7.0, z2),
-    ];
-    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cableMat));
+    // Doble línea de cables aéreos como en Street View de Chambers
+    for (const dy of [0, -0.35]) {
+      const pts = [
+        new THREE.Vector3(x1, 6.95 + dy, z1),
+        new THREE.Vector3((x1 + x2) / 2, 6.25 + dy, (z1 + z2) / 2),
+        new THREE.Vector3(x2, 6.95 + dy, z2),
+      ];
+      group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cableMat));
+    }
   }
 
   const addStreetSign = (text: string, x: number, y: number, z: number, rotY = 0, bg = '#1d4ed8') => {

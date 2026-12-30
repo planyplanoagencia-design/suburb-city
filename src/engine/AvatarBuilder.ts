@@ -462,20 +462,22 @@ export function createNameTagSprite(name: string, accent = '#22c55e', behindWall
   return sprite;
 }
 
-/** Torso esculpido: BoxGeometry(0.55, 0.65, 0.30, 1, 2, 2) con estrechamiento atlético en cintura. */
+/** Torso esculpido atlético: proporciones humanas más naturales con hombros suaves y cintura entallada. */
 function buildSculptedTorsoGeo(): THREE.BoxGeometry {
-  const geo = new THREE.BoxGeometry(0.55, 0.65, 0.3, 1, 2, 2);
+  const geo = new THREE.BoxGeometry(0.46, 0.64, 0.27, 2, 2, 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    if (y < -0.1) {
-      // Cintura inferior más estrecha
-      pos.setXYZ(i, x * 0.78, y, z * 0.82);
+    if (y > 0.2) {
+      // Hombros redondeados suaves (elimina esquinas de caja)
+      pos.setXYZ(i, x * 0.96, y, z * 0.88);
+    } else if (y < -0.1) {
+      // Cintura inferior entallada
+      pos.setXYZ(i, x * 0.8, y, z * 0.84);
     } else if (Math.abs(y) < 0.08) {
-      // Zona media suavemente entallada
-      pos.setXYZ(i, x * 0.86, y, z * 0.9);
+      pos.setXYZ(i, x * 0.88, y, z * 0.94);
     }
   }
   pos.needsUpdate = true;
@@ -504,7 +506,7 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   torso.position.set(0, 1.07, 0);
   bodyGroup.add(torso);
 
-  const belt = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.44, 0.09, 0.25), 3, 3), mat);
+  const belt = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.38, 0.085, 0.24), 3, 3), mat);
   belt.position.set(0, 0.74, 0);
   bodyGroup.add(belt);
 
@@ -577,8 +579,8 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
     return { hip, knee };
   };
 
-  const legL = buildLeg(-0.13);
-  const legR = buildLeg(0.13);
+  const legL = buildLeg(-0.115);
+  const legR = buildLeg(0.115);
   const leftLeg = legL.hip;
   const rightLeg = legR.hip;
   const kneeL = legL.knee;
@@ -613,8 +615,8 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
     return { shoulder, elbow };
   };
 
-  const armL = buildArm(-0.34);
-  const armR = buildArm(0.34);
+  const armL = buildArm(-0.285);
+  const armR = buildArm(0.285);
   const leftArm = armL.shoulder;
   const rightArm = armR.shoulder;
   const elbowL = armL.elbow;

@@ -4,6 +4,7 @@ import { BoxCollider, WalkableSurface } from '../types/game';
 import { groundAt, unstick } from './groundSafety';
 import { disposeTree, mergeStatic } from './mergeStatic';
 import { InputState } from './PlayerController';
+import { getMotoTaxiDecalTexture } from './ProceduralTextures';
 
 export type VehicleKind = 'tricimoto' | 'pickup' | 'moto';
 
@@ -39,7 +40,9 @@ export class VehicleSystem {
           : sp.kind === 'pickup'
           ? this.buildPickupMesh()
           : this.buildMotoMesh();
-      mergeStatic(mesh, [], 'solid');
+      // Preserva la calcomanía "MOTO TAXI" con textura al fusionar el chasis en 1 sola malla
+      const decal = mesh.getObjectByName('moto_taxi_decal');
+      mergeStatic(mesh, decal ? [decal] : [], 'solid');
       mesh.position.set(sp.x, 0, sp.z);
       mesh.rotation.y = sp.rotY;
       this.group.add(mesh);
@@ -291,16 +294,35 @@ export class VehicleSystem {
     frontFender.position.set(0, 0.52, 1.38);
     g.add(noseLower, frontFender);
 
-    // Máscara negra frontal con doble faro redondo + direccionales
+    // Máscara negra frontal con doble faro redondo, emblema central y calcomanía "MOTO TAXI"
     const mask = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.34, 0.14), blackMat);
     mask.position.set(0, 0.84, 1.33);
-    const lampGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.08, 8);
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.05), rimMat);
+    badge.position.set(0, 0.84, 1.4);
+    const lampGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.08, 10);
     lampGeo.rotateX(Math.PI / 2);
     const lampL = new THREE.Mesh(lampGeo, lampMat);
-    lampL.position.set(-0.4, 0.85, 1.39);
+    lampL.position.set(-0.42, 0.85, 1.39);
     const lampR = new THREE.Mesh(lampGeo, lampMat);
-    lampR.position.set(0.4, 0.85, 1.39);
-    g.add(mask, lampL, lampR);
+    lampR.position.set(0.42, 0.85, 1.39);
+    const decalMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.24, 0.24),
+      new THREE.MeshBasicMaterial({ map: getMotoTaxiDecalTexture() }),
+    );
+    decalMesh.name = 'moto_taxi_decal';
+    decalMesh.position.set(0, 1.07, 1.36);
+    g.add(mask, badge, lampL, lampR, decalMesh);
+
+    // Espejos retrovisores redondos en ambos lados del parabrisas (como la foto real!)
+    const mirrorGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.04, 8);
+    mirrorGeo.rotateX(Math.PI / 2);
+    for (const sx of [-0.76, 0.76]) {
+      const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.03), blackMat);
+      stalk.position.set(sx * 0.9, 1.56, 1.18);
+      const mir = new THREE.Mesh(mirrorGeo, blackMat);
+      mir.position.set(sx, 1.6, 1.2);
+      g.add(stalk, mir);
+    }
 
     // Marco parabrisas amarillo + vidrio + limpiaparabrisas
     const windGlass = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.68, 0.06), glassMat);
