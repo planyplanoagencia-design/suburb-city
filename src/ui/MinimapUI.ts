@@ -39,28 +39,25 @@ export class MinimapUI {
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(0, 0, w, h);
 
-    // Estero Salado (agua a la izquierda, sincronizado con SuburbMapBuilder x=-94..-58)
+    // Estero Salado en el borde NORTE (z=-62..-40, igual que la foto satelital de Chambers!)
     ctx.fillStyle = '#0e7490';
-    ctx.fillRect(toX(-95), 0, 37.5 * scale, h);
+    ctx.fillRect(0, 0, w, toY(-40));
 
-    // Calles reales sincronizadas: Chambers (z=0), Calle 20 (x=0), Calle 19 (x=-38), Calle 21 (x=42), Transversales (±46)
+    // Calles reales compactas: Chambers (z=-31), Jaime Puig (z=+26), Calle 20 (x=-24), Calle 19 (x=+24)
     ctx.fillStyle = '#334155';
-    ctx.fillRect(toX(-5.3), 0, 10.6 * scale, h); // Calle 20
-    ctx.fillRect(toX(-42.8), 0, 9.6 * scale, h); // Calle 19
-    ctx.fillRect(toX(37.2), 0, 9.6 * scale, h); // Calle 21
-    ctx.fillRect(toX(-95), toY(-5.6), 191 * scale, 11.2 * scale); // Chambers + Puente
-    ctx.fillRect(toX(-95), toY(-50.5), 191 * scale, 9.0 * scale); // Transversal Norte
-    ctx.fillRect(toX(-58), toY(41.5), 154 * scale, 9.0 * scale); // Transversal Sur
+    ctx.fillRect(0, toY(-36.3), w, 10.6 * scale); // Chambers
+    ctx.fillRect(0, toY(21.1), w, 9.8 * scale); // Jaime Puig Arosemena
+    ctx.fillRect(toX(-29.1), toY(-40), 10.2 * scale, h); // Calle 20 (Genaro Cucalón)
+    ctx.fillRect(toX(18.9), toY(-40), 10.2 * scale, h); // Calle 19 (Samborondón)
 
-    // Callejón de Chambers (hormigón claro peatonal en z=-22 y ramal x=-19)
+    // Callejón de Chambers en cruz cortando la manzana central (z=-2 y x=0)
     ctx.fillStyle = '#64748b';
-    ctx.fillRect(toX(-36), toY(-24.3), 76 * scale, 4.6 * scale);
-    ctx.fillRect(toX(-21.2), toY(-41), 4.4 * scale, 38 * scale);
-    ctx.fillRect(toX(-21.2), toY(7), 4.4 * scale, 34 * scale);
+    ctx.fillRect(toX(-21), toY(-4.2), 42 * scale, 4.4 * scale);
+    ctx.fillRect(toX(-2.2), toY(-28.5), 4.4 * scale, 52 * scale);
 
-    // Cancha de Indor del Barrio (x=27, z=25, 18×13.5)
+    // Cancha de Indor del Barrio (x=0, z=43, 17×13)
     ctx.fillStyle = '#0284c7';
-    ctx.fillRect(toX(18), toY(18.25), 18 * scale, 13.5 * scale);
+    ctx.fillRect(toX(-8.5), toY(36.5), 17 * scale, 13 * scale);
 
     // Casas
     for (const b of this.buildings) {
@@ -74,8 +71,8 @@ export class MinimapUI {
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(toX(-92), toY(72));
-      ctx.lineTo(toX(92), toY(-72));
+      ctx.moveTo(toX(-54), toY(38));
+      ctx.lineTo(toX(54), toY(-38));
       ctx.stroke();
       ctx.setLineDash([]);
     }

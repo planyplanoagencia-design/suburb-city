@@ -62,9 +62,9 @@ export class MissionSafeZone {
       phase: 1,
       centerX: 0,
       centerZ: 0,
-      currentRadius: MAP_HALF_SIZE + 8,
-      targetRadius: 52,
-      timeRemaining: 40,
+      currentRadius: MAP_HALF_SIZE + 6,
+      targetRadius: 36,
+      timeRemaining: 35,
       shrinking: false,
     };
 
@@ -237,9 +237,9 @@ export class MissionSafeZone {
       phase: 1,
       centerX: 0,
       centerZ: 0,
-      currentRadius: MAP_HALF_SIZE + 8,
-      targetRadius: 52,
-      timeRemaining: 40,
+      currentRadius: MAP_HALF_SIZE + 6,
+      targetRadius: 36,
+      timeRemaining: 35,
       shrinking: false,
     };
     for (let t = Math.min(elapsed, 1200); t > 0; t -= 0.05) this.advanceZone(Math.min(0.05, t));

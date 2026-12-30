@@ -58,8 +58,8 @@ export class GameEngine {
   private planePropR: THREE.Mesh;
   private planeProgress = 0;
   private planeActive = false;
-  private readonly planeStart = new THREE.Vector3(-92, 58, 72);
-  private readonly planeEnd = new THREE.Vector3(92, 58, -72);
+  private readonly planeStart = new THREE.Vector3(-54, 46, 38);
+  private readonly planeEnd = new THREE.Vector3(54, 46, -38);
   private readonly planePos = new THREE.Vector3();
 
   private localRig: AvatarRig | null = null;
@@ -459,8 +459,12 @@ export class GameEngine {
 
   private leaveVehicle(): void {
     const i = this.vehicleSystem.indexOfActive();
+    const prevVeh = this.vehicleSystem.getActiveVehicle();
     const exitPos = this.vehicleSystem.exitVehicle(this.mapData.colliders, this.mapData.surfaces);
     if (!exitPos) return;
+    if (prevVeh) {
+      this.botManager.disembarkAll(prevVeh.pos, this.mapData.colliders, this.mapData.surfaces);
+    }
     this.controller!.position.copy(exitPos);
     this.localRig!.root.visible = true;
     this.shareVehicle(i, false);
@@ -508,6 +512,8 @@ export class GameEngine {
       this.mapData.surfaces,
       others,
       this.isSmokeBetweenBound,
+      this.vehicleSystem.getActiveVehicle(),
+      this.vehicleSystem,
     );
     for (const bf of fires) {
       this.spawnBolt(bf.from, bf.to, '#fb7185');
@@ -646,7 +652,27 @@ export class GameEngine {
       );
       if (vPos) {
         this.controller.position.copy(vPos);
-        this.localRig!.root.visible = false;
+        if (drivingVeh.kind === 'tricimoto' && this.localRig) {
+          // Conductor visible sentado detrás del parabrisas de la Tricimoto!
+          this.vehicleSystem.getSeatWorldPosition(drivingVeh, 'driver', this.localRig.root.position);
+          this.localRig.root.rotation.y = drivingVeh.rotY;
+          this.localRig.root.visible = true;
+          this.localRig.animate({
+            dt,
+            speed: 0,
+            grounded: true,
+            crouching: true,
+            prone: false,
+            freefall: false,
+            parachuting: false,
+            aiming: false,
+            shooting: false,
+            leanStrafe: input.moveX * 0.4,
+            leanForward: 0,
+          });
+        } else {
+          this.localRig!.root.visible = false;
+        }
       }
       vehiclePrompt = `[E] / RECOGER: Bajar de ${drivingVeh.label}`;
       if (input.interactPressed) {
@@ -772,9 +798,21 @@ export class GameEngine {
         this.vehicleSystem.enterVehicle(nearestVeh);
         this.droveVehicleInMatch = true;
         this.shareVehicle(this.vehicleSystem.indexOfActive(), true);
-        this.localRig!.root.visible = false;
-        soundFX.playLoot();
-        this.hud.showToast(`Conduciendo ${nearestVeh.label} • WASD/Joystick para manejar`, 2.4);
+        if (nearestVeh.kind !== 'tricimoto') {
+          this.localRig!.root.visible = false;
+        }
+        const boarded = this.botManager.boardVehicle(nearestVeh.passengerCapacity, nearestVeh.pos);
+        if (nearestVeh.kind === 'tricimoto') {
+          soundFX.playHorn();
+          const squadMsg =
+            boarded.length > 0
+              ? `🚕 ¡${boarded.join(' y ')} subieron a tu Tricimoto! ¡Ataca La 19!`
+              : '🚕 ¡Manejando Tricimoto Moto-Taxi! WASD/Joystick para atacar La 19';
+          this.hud.showToast(squadMsg, 3.0);
+        } else {
+          soundFX.playLoot();
+          this.hud.showToast(`Conduciendo ${nearestVeh.label} • WASD/Joystick para manejar`, 2.4);
+        }
       }
     }
 

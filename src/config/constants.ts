@@ -10,7 +10,7 @@ import {
   WeaponId,
 } from '../types/game';
 
-export const MAP_HALF_SIZE = 96;
+export const MAP_HALF_SIZE = 62;
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   m4_suburbio: {

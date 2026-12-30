@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { BOT_PROFILES, MAP_HALF_SIZE } from '../config/constants';
 import { BoxCollider, GameMode, SafeZoneState, WalkableSurface, WeaponId } from '../types/game';
 import { AvatarRig, buildAvatar, createNameTagSprite } from './AvatarBuilder';
-import { groundAt, rayWorld } from './groundSafety';
+import { groundAt, rayWorld, unstick } from './groundSafety';
 import { disposeTree } from './mergeStatic';
+import type { DrivableVehicle, VehicleSystem } from './VehicleSystem';
 
 export interface BotEntity {
   id: string;
@@ -24,6 +25,8 @@ export interface BotEntity {
   netPos: THREE.Vector3;
   netRot: number;
   tag: THREE.Sprite;
+  /** Asiento ocupado en la Tricimoto/Camioneta del jugador (-1 si va a pie) */
+  passengerSeat: -1 | 0 | 1;
 }
 
 export interface BotFireEvent {
@@ -107,7 +110,42 @@ export class BotManager {
         netPos: pos.clone(),
         netRot: 0,
         tag,
+        passengerSeat: -1,
       });
+    }
+  }
+
+  /** Sube hasta `capacity` aliados vivos al asiento trasero de la Tricimoto/Camioneta para atacar el otro barrio. */
+  public boardVehicle(capacity: number, nearPos: THREE.Vector3): string[] {
+    for (const b of this.bots) b.passengerSeat = -1;
+    if (capacity <= 0) return [];
+    const allies = this.bots
+      .filter((b) => b.alive && b.isAlly)
+      .sort((a, b) => a.pos.distanceToSquared(nearPos) - b.pos.distanceToSquared(nearPos));
+    const boarded: string[] = [];
+    const maxSeats = Math.min(2, capacity, allies.length);
+    for (let s = 0; s < maxSeats; s++) {
+      allies[s].passengerSeat = s as 0 | 1;
+      boarded.push(allies[s].name);
+    }
+    return boarded;
+  }
+
+  /** Baja de forma segura a los aliados del vehículo al detenerse. */
+  public disembarkAll(
+    vehiclePos: THREE.Vector3,
+    colliders: BoxCollider[],
+    surfaces: WalkableSurface[],
+  ): void {
+    let idx = 0;
+    for (const b of this.bots) {
+      if (b.passengerSeat < 0) continue;
+      b.passengerSeat = -1;
+      const side = idx === 0 ? -1.9 : 1.9;
+      idx++;
+      b.pos.set(vehiclePos.x + side, Math.max(0, vehiclePos.y), vehiclePos.z - 1.2);
+      unstick(b.pos, 0.45, colliders, surfaces);
+      b.rig.root.position.copy(b.pos);
     }
   }
 
@@ -269,6 +307,8 @@ export class BotManager {
     surfaces: WalkableSurface[] = [],
     others: RemoteTarget[] = [],
     isSmokeBlocked?: (a: THREE.Vector3, b: THREE.Vector3) => boolean,
+    activeVehicle?: DrivableVehicle | null,
+    vehicleSystem?: VehicleSystem | null,
   ): BotFireEvent[] {
     const fireEvents: BotFireEvent[] = [];
 
@@ -278,29 +318,34 @@ export class BotManager {
       b.moveTimer -= dt;
       b.fireCooldown -= dt;
 
-      // Decidir objetivo de movimiento
-      if (b.moveTimer <= 0) {
+      // Si el aliado va subido atrás en la Tricimoto/Camioneta, viaja con el jugador y dispara en movimiento!
+      const riding = b.isAlly && b.passengerSeat >= 0 && activeVehicle && vehicleSystem;
+      if (riding) {
+        vehicleSystem.getSeatWorldPosition(activeVehicle, b.passengerSeat as 0 | 1, b.pos);
+      }
+
+      // Decidir objetivo de movimiento (solo a pie)
+      if (!riding && b.moveTimer <= 0) {
         b.moveTimer = 2.0 + Math.random() * 2.5;
         const distCenter = Math.hypot(b.pos.x - safeZone.centerX, b.pos.z - safeZone.centerZ);
+        const patrolLim = MAP_HALF_SIZE - 8;
         if (distCenter > safeZone.currentRadius * 0.85) {
-          // Correr hacia dentro de la Zona Segura como jugadores reales
           b.targetPos.set(
             safeZone.centerX + (Math.random() - 0.5) * safeZone.currentRadius * 0.6,
             0,
             safeZone.centerZ + (Math.random() - 0.5) * safeZone.currentRadius * 0.6,
           );
         } else if (b.isAlly && !playerAirDropping) {
-          // Aliados acompañan al jugador por La 20 y Chambers
           b.targetPos.set(
-            playerPos.x + (Math.random() - 0.5) * 14,
+            playerPos.x + (Math.random() - 0.5) * 10,
             0,
-            playerPos.z + (Math.random() - 0.5) * 14,
+            playerPos.z + (Math.random() - 0.5) * 10,
           );
         } else {
           b.targetPos.set(
-            THREE.MathUtils.clamp(b.pos.x + (Math.random() - 0.5) * 28, -55, 62),
+            THREE.MathUtils.clamp(b.pos.x + (Math.random() - 0.5) * 24, -patrolLim, patrolLim),
             0,
-            THREE.MathUtils.clamp(b.pos.z + (Math.random() - 0.5) * 28, -60, 60),
+            THREE.MathUtils.clamp(b.pos.z + (Math.random() - 0.5) * 24, -patrolLim, patrolLim),
           );
         }
       }
@@ -343,33 +388,36 @@ export class BotManager {
         }
       }
 
-      // Movimiento con evasión simple de colisiones
-      this.vDir.subVectors(b.targetPos, b.pos);
-      this.vDir.y = 0;
-      const distGoal = this.vDir.length();
+      // Movimiento con evasión simple de colisiones (omitido si va sentado en la Tricimoto)
       let speed = 0;
+      if (!riding) {
+        this.vDir.subVectors(b.targetPos, b.pos);
+        this.vDir.y = 0;
+        const distGoal = this.vDir.length();
 
-      if (distGoal > 1.4) {
-        this.vDir.divideScalar(distGoal);
-        speed = b.isAlly ? 5.2 : 4.2;
-        const nx = THREE.MathUtils.clamp(b.pos.x + this.vDir.x * speed * dt, -MAP_HALF_SIZE + 6, MAP_HALF_SIZE - 6);
-        const nz = THREE.MathUtils.clamp(b.pos.z + this.vDir.z * speed * dt, -MAP_HALF_SIZE + 6, MAP_HALF_SIZE - 6);
+        if (distGoal > 1.4) {
+          this.vDir.divideScalar(distGoal);
+          speed = b.isAlly ? 5.2 : 4.2;
+          const nx = THREE.MathUtils.clamp(b.pos.x + this.vDir.x * speed * dt, -MAP_HALF_SIZE + 5, MAP_HALF_SIZE - 5);
+          const nz = THREE.MathUtils.clamp(b.pos.z + this.vDir.z * speed * dt, -MAP_HALF_SIZE + 5, MAP_HALF_SIZE - 5);
 
-        if (!this.collides(nx, b.pos.z, colliders)) {
-          b.pos.x = nx;
-        } else {
-          b.moveTimer = 0; // buscar otra ruta
+          if (!this.collides(nx, b.pos.z, colliders)) {
+            b.pos.x = nx;
+          } else {
+            b.moveTimer = 0;
+          }
+          if (!this.collides(b.pos.x, nz, colliders)) {
+            b.pos.z = nz;
+          } else {
+            b.moveTimer = 0;
+          }
         }
-        if (!this.collides(b.pos.x, nz, colliders)) {
-          b.pos.z = nz;
-        } else {
-          b.moveTimer = 0;
-        }
+
+        const floor = groundAt(b.pos.x, b.pos.z, 0, surfaces);
+        b.pos.y = floor <= 0.7 ? floor : 0;
+      } else if (activeVehicle) {
+        b.rig.root.rotation.y = activeVehicle.rotY;
       }
-
-      // Caminar sobre los puentes sin hundirse (no suben escaleras)
-      const floor = groundAt(b.pos.x, b.pos.z, 0, surfaces);
-      b.pos.y = floor <= 0.7 ? floor : 0;
 
       // Rotación y disparo táctico
       let isShooting = false;
@@ -435,16 +483,16 @@ export class BotManager {
       b.rig.root.position.copy(b.pos);
       b.rig.animate({
         dt,
-        speed,
+        speed: riding ? 0 : speed,
         grounded: true,
-        crouching: false,
+        crouching: Boolean(riding),
         prone: false,
         freefall: false,
         parachuting: false,
         aiming: Boolean(combatTarget),
         shooting: isShooting,
         leanStrafe: 0,
-        leanForward: speed > 0.2 ? 1 : 0,
+        leanForward: !riding && speed > 0.2 ? 1 : 0,
       });
     }
 

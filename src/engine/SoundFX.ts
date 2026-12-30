@@ -121,6 +121,12 @@ class SoundFXManager {
     this.tone(420, 90, 0.18, 'triangle', 0.14, 0.03);
   }
 
+  /** Claxon clásico "pi-pí" de Tricimoto de Guayaquil al subir el equipo */
+  public playHorn(): void {
+    this.tone(540, 520, 0.09, 'sawtooth', 0.11, 0);
+    this.tone(680, 660, 0.11, 'sawtooth', 0.11, 0.13);
+  }
+
   public playThrow(): void {
     this.tone(260, 520, 0.09, 'sine', 0.09);
   }
