@@ -216,7 +216,7 @@ export class MissionSafeZone {
       this.mission.detail = 'Marca o acércate a los cristales naranjas en la 20 y Chambers';
     } else if (!this.droneScanned) {
       this.mission.step = 4;
-      this.mission.title = 'Reconocimiento con Dron (Q / DRON)';
+      this.mission.title = 'Reconocimiento con Dron (V / DRON)';
       this.mission.detail = 'Activa tu dron educativo sobre la 20 y Chambers para cerrar la misión';
     } else {
       this.mission.step = 4;

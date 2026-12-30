@@ -301,7 +301,7 @@ export function getAlleyConcreteTexture(repeatX = 2, repeatY = 10): THREE.Canvas
 }
 
 export function getSkyGradientTexture(): THREE.CanvasTexture {
-  const key = 'guayaquil_sky_grad';
+  const key = 'guayaquil_sky_grad_v2';
   const existing = cache.get(key);
   if (existing) return existing;
 
@@ -310,12 +310,12 @@ export function getSkyGradientTexture(): THREE.CanvasTexture {
   c.height = 256;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#164e87');  // cenit azul tropical profundo
-  grad.addColorStop(0.32, '#3b9cd9'); // celeste guayaco
-  grad.addColorStop(0.45, '#93d5f6'); // bruma alta
-  grad.addColorStop(0.51, '#fde68a'); // horizonte dorado atardecer Guayaquil (ecuador de la esfera!)
-  grad.addColorStop(0.57, '#fb923c'); // toque cálido costero
-  grad.addColorStop(1.0, '#475569');  // bajo el suelo
+  grad.addColorStop(0.0, '#1d5e9c');   // cenit azul tropical nítido
+  grad.addColorStop(0.28, '#4a96cf');  // cielo costero limpio
+  grad.addColorStop(0.45, '#8ec1e0');  // bruma marina suave
+  grad.addColorStop(0.50, '#a8cee6');  // horizonte exacto integrado con la niebla (0x9bc4df)
+  grad.addColorStop(0.55, '#d8c9b5');  // calidez urbana sutil bajo el horizonte
+  grad.addColorStop(1.0, '#64748b');   // nadir
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 32, 256);
 

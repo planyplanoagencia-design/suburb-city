@@ -65,17 +65,30 @@ export function buildSuburbMap(): MapBuildResult {
   const slabMat = new THREE.MeshLambertMaterial({ color: '#94a3b8' });
   const winMat = new THREE.MeshLambertMaterial({ map: getWindowGrilleTexture() });
   const shutterMat = new THREE.MeshLambertMaterial({ map: getShopShutterTexture() });
-  const darkMetalMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
+  const darkMetalMat = new THREE.MeshLambertMaterial({ color: '#334155' });
+  const steelStairMat = new THREE.MeshLambertMaterial({ color: '#475569' });
+  const stairTreadMat = new THREE.MeshLambertMaterial({ color: '#64748b' });
+  const corniceMat = new THREE.MeshLambertMaterial({ color: '#cbd5e1' });
   const curbYellowMat = new THREE.MeshLambertMaterial({ color: '#eab308' });
   const curbGrayMat = new THREE.MeshLambertMaterial({ color: '#cbd5e1' });
   const waterTankMat = new THREE.MeshLambertMaterial({ color: '#1d4ed8' });
-  const blackTankMat = new THREE.MeshLambertMaterial({ color: '#0f172a' });
+  const blackTankMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
   const acMat = new THREE.MeshLambertMaterial({ color: '#f1f5f9' });
   const acFanMat = new THREE.MeshLambertMaterial({ color: '#334155' });
   const awningRedMat = new THREE.MeshLambertMaterial({ map: getAwningTexture('#dc2626', '#f8fafc') });
   const awningBlueMat = new THREE.MeshLambertMaterial({ map: getAwningTexture('#0284c7', '#fef08a') });
-  const stripeMat = new THREE.MeshBasicMaterial({ color: '#facc15' });
-  const zebraMat = new THREE.MeshBasicMaterial({ color: '#f1f5f9' });
+  const stripeMat = new THREE.MeshBasicMaterial({
+    color: '#facc15',
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const zebraMat = new THREE.MeshBasicMaterial({
+    color: '#f1f5f9',
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
   const poleMat = new THREE.MeshLambertMaterial({ color: '#64748b' });
   const lampGlowMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
   const cableMat = new THREE.LineBasicMaterial({ color: '#0f172a' });
@@ -140,12 +153,15 @@ export function buildSuburbMap(): MapBuildResult {
 
   // 3. RED VIAL REAL DEL SUBURBIO: Calle 19 (x=-38), Calle 20 (x=0), Calle 21 (x=42), Chambers (z=0)
   const addRoad = (x: number, z: number, w: number, d: number, vertical: boolean) => {
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, d),
-      new THREE.MeshLambertMaterial({ map: getAsphaltTexture(vertical ? 1 : 12, vertical ? 12 : 1) }),
-    );
+    const roadMat = new THREE.MeshLambertMaterial({
+      map: getAsphaltTexture(vertical ? 1 : 12, vertical ? 12 : 1),
+      polygonOffset: true,
+      polygonOffsetFactor: vertical ? -2 : -1,
+      polygonOffsetUnits: vertical ? -2 : -1,
+    });
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roadMat);
     road.rotation.x = -Math.PI / 2;
-    road.position.set(x, 0.03, z);
+    road.position.set(x, vertical ? 0.036 : 0.024, z);
     group.add(road);
 
     const len = vertical ? d : w;
@@ -158,7 +174,7 @@ export function buildSuburbMap(): MapBuildResult {
         stripeMat,
       );
       dash.rotation.x = -Math.PI / 2;
-      dash.position.set(vertical ? x : x + offset, 0.045, vertical ? z + offset : z);
+      dash.position.set(vertical ? x : x + offset, 0.06, vertical ? z + offset : z);
       group.add(dash);
     }
   };
@@ -175,32 +191,32 @@ export function buildSuburbMap(): MapBuildResult {
   addRoad(18, -46, 152, 9.0, false);
   addRoad(18, 46, 152, 9.0, false);
 
-  // 3B. CALLEJÓN DE CHAMBERS (pasaje peatonal angosto de hormigón con casas pegadas!)
-  // Tramo principal E-O en z = -22 (conecta Calle 19 -> Calle 20 -> Calle 21)
-  const alleyEW = new THREE.Mesh(
-    new THREE.PlaneGeometry(76, 4.6),
-    new THREE.MeshLambertMaterial({ map: getAlleyConcreteTexture(14, 1) }),
-  );
+  // 3B. CALLEJÓN DE CHAMBERS (pasaje peatonal angosto de hormigón con casas pegadas, sin z-fighting!)
+  const alleyEWMat = new THREE.MeshLambertMaterial({
+    map: getAlleyConcreteTexture(14, 1),
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const alleyEW = new THREE.Mesh(new THREE.PlaneGeometry(76, 4.6), alleyEWMat);
   alleyEW.rotation.x = -Math.PI / 2;
-  alleyEW.position.set(2, 0.042, -22);
+  alleyEW.position.set(2, 0.048, -22);
   group.add(alleyEW);
 
-  // Ramal peatonal N-S en x = -19 (entre Calle 19 y Calle 20, baja desde el Callejón hacia Chambers!)
-  const alleyNS = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.4, 38),
-    new THREE.MeshLambertMaterial({ map: getAlleyConcreteTexture(1, 8) }),
-  );
+  const alleyNSMat = new THREE.MeshLambertMaterial({
+    map: getAlleyConcreteTexture(1, 8),
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const alleyNS = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 38), alleyNSMat);
   alleyNS.rotation.x = -Math.PI / 2;
-  alleyNS.position.set(-19, 0.043, -22);
+  alleyNS.position.set(-19, 0.056, -22);
   group.add(alleyNS);
 
-  // Ramal peatonal sur en x = -19 (conecta Chambers hacia el sur entre la 19 y la 20)
-  const alleySouth = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.4, 34),
-    new THREE.MeshLambertMaterial({ map: getAlleyConcreteTexture(1, 7) }),
-  );
+  const alleySouth = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 34), alleyNSMat);
   alleySouth.rotation.x = -Math.PI / 2;
-  alleySouth.position.set(-19, 0.043, 24);
+  alleySouth.position.set(-19, 0.056, 24);
   group.add(alleySouth);
 
   // Pasos cebra + bordillos amarillos en LA 20 Y CHAMBERS y LA 19 Y CHAMBERS
@@ -209,12 +225,12 @@ export function buildSuburbMap(): MapBuildResult {
       for (const side of [-7.6, 7.6]) {
         const z1 = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 2.6), zebraMat);
         z1.rotation.x = -Math.PI / 2;
-        z1.position.set(ix + i * 1.4, 0.05, side);
+        z1.position.set(ix + i * 1.4, 0.068, side);
         group.add(z1);
 
         const z2 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.75), zebraMat);
         z2.rotation.x = -Math.PI / 2;
-        z2.position.set(ix + side, 0.05, i * 1.4);
+        z2.position.set(ix + side, 0.068, i * 1.4);
         group.add(z2);
       }
     }
@@ -304,12 +320,17 @@ export function buildSuburbMap(): MapBuildResult {
     body.position.set(h.x, height / 2, h.z);
     group.add(body);
 
-    // Zócalo / acera elevada pegada a la fachada
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.55, 0.16, h.d + 0.55), curbGrayMat);
-    plinth.position.set(h.x, 0.08, h.z);
+    // Zócalo / acera elevada + cornisa arquitectónica entre pisos para romper el aspecto de cubo plano
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.55, 0.18, h.d + 0.55), curbGrayMat);
+    plinth.position.set(h.x, 0.09, h.z);
     group.add(plinth);
+    if (h.floors === 2) {
+      const midTrim = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.24, 0.18, h.d + 0.24), corniceMat);
+      midTrim.position.set(h.x, 3.16, h.z);
+      group.add(midTrim);
+    }
 
-    // Balcón / volado clásico del Suburbio en 2do piso (sombra + profundidad arquitectónica)
+    // Balcón / volado clásico del Suburbio en 2do piso con baranda abierta tubular (no pared sólida!)
     if (h.floors === 2 && h.balconyFace) {
       const bf = h.balconyFace;
       const isNS = bf === 'n' || bf === 's';
@@ -319,18 +340,32 @@ export function buildSuburbMap(): MapBuildResult {
       const bx = isNS ? h.x : h.x + dir * (h.w / 2 + 0.52);
       const bz = isNS ? h.z + dir * (h.d / 2 + 0.52) : h.z;
 
-      const balFloor = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.22, bd), slabMat);
-      balFloor.position.set(bx, 3.25, bz);
-      const balRail = new THREE.Mesh(
-        new THREE.BoxGeometry(isNS ? bw : 0.12, 0.9, isNS ? 0.12 : bd),
-        darkMetalMat,
+      const balFloor = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.2, bd), slabMat);
+      balFloor.position.set(bx, 3.22, bz);
+      const topRail = new THREE.Mesh(
+        new THREE.BoxGeometry(isNS ? bw : 0.07, 0.07, isNS ? 0.07 : bd),
+        steelStairMat,
       );
-      balRail.position.set(
-        isNS ? bx : bx + dir * 0.45,
-        3.82,
-        isNS ? bz + dir * 0.45 : bz,
+      topRail.position.set(isNS ? bx : bx + dir * 0.45, 4.12, isNS ? bz + dir * 0.45 : bz);
+      const midRail = new THREE.Mesh(
+        new THREE.BoxGeometry(isNS ? bw : 0.05, 0.05, isNS ? 0.05 : bd),
+        steelStairMat,
       );
-      group.add(balFloor, balRail);
+      midRail.position.set(isNS ? bx : bx + dir * 0.45, 3.72, isNS ? bz + dir * 0.45 : bz);
+      group.add(balFloor, topRail, midRail);
+
+      const postCount = 4;
+      const span = isNS ? bw : bd;
+      for (let pi = 0; pi < postCount; pi++) {
+        const off = -span / 2 + 0.15 + (pi / (postCount - 1)) * (span - 0.3);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.88, 0.06), steelStairMat);
+        post.position.set(
+          isNS ? bx + off : bx + dir * 0.45,
+          3.68,
+          isNS ? bz + dir * 0.45 : bz + off,
+        );
+        group.add(post);
+      }
     }
 
     // Techo de zinc oxidado o terraza caminable con escalera metálica exterior SUBIBLE
@@ -356,24 +391,57 @@ export function buildSuburbMap(): MapBuildResult {
       });
       lootSpawns.push({ x: h.x, y: height + 0.75, z: h.z });
 
-      // Escalera metálica exterior negra con pasamanos (estilo foto del barrio!)
+      // Escalera metálica exterior CALADA con peldaños individuales, largueros finos y baranda abierta
+      // (corrige por completo el artefacto de "triángulo/cuña negra sólida" en fachadas!)
       const dirX = h.climbableStairs === 'east' ? 1 : -1;
-      const stairX = h.x + dirX * (h.w / 2 + 0.9);
-      const stairLen = h.floors === 2 ? 9.0 : 5.8;
+      const stairX = h.x + dirX * (h.w / 2 + 0.88);
+      const topY = height + 0.25;
+      const stairLen = h.floors === 2 ? 8.6 : 5.4;
       const stairZStart = h.z + stairLen / 2;
       const stairZEnd = h.z - stairLen / 2;
-      const hyp = Math.hypot(stairLen, height + 0.25);
-      const slopeAngle = Math.atan2(height + 0.25, stairLen);
+      const hyp = Math.hypot(stairLen, topY);
+      const slopeAngle = Math.atan2(topY, stairLen);
 
-      const stairDeck = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.16, hyp), darkMetalMat);
-      stairDeck.position.set(stairX, (height + 0.25) / 2, h.z);
-      stairDeck.rotation.x = slopeAngle;
-      const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.85, hyp), darkMetalMat);
-      handrail.position.set(stairX + dirX * 0.78, (height + 0.25) / 2 + 0.45, h.z);
-      handrail.rotation.x = slopeAngle;
-      const landing = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.18, 1.9), darkMetalMat);
-      landing.position.set(stairX - dirX * 0.2, height + 0.16, stairZEnd);
-      group.add(stairDeck, handrail, landing);
+      // 2 largueros laterales delgados de acero (abiertos entre sí)
+      for (const sideOff of [-0.74, 0.74]) {
+        const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, hyp), steelStairMat);
+        stringer.position.set(stairX + sideOff, topY / 2, h.z);
+        stringer.rotation.x = slopeAngle;
+        group.add(stringer);
+      }
+
+      // Peldaños horizontales metálicos individuales (se ve la pared detrás entre escalón y escalón)
+      const stepCount = h.floors === 2 ? 16 : 9;
+      for (let si = 0; si < stepCount; si++) {
+        const t = (si + 0.5) / stepCount;
+        const tread = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.06, 0.34), stairTreadMat);
+        tread.position.set(stairX, t * topY, stairZStart - t * stairLen);
+        group.add(tread);
+      }
+
+      // Baranda tubular abierta en el lado exterior (tubo superior + tubo medio + 4 postes)
+      const railX = stairX + dirX * 0.76;
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, hyp), steelStairMat);
+      topBar.position.set(railX, topY / 2 + 0.88, h.z);
+      topBar.rotation.x = slopeAngle;
+      const midBar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, hyp), steelStairMat);
+      midBar.position.set(railX, topY / 2 + 0.48, h.z);
+      midBar.rotation.x = slopeAngle;
+      group.add(topBar, midBar);
+
+      for (let pi = 0; pi <= 3; pi++) {
+        const t = pi / 3;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.9, 0.05), steelStairMat);
+        post.position.set(railX, t * topY + 0.45, stairZStart - t * stairLen);
+        group.add(post);
+      }
+
+      // Descanso superior con columnas de apoyo
+      const landing = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.14, 1.75), stairTreadMat);
+      landing.position.set(stairX - dirX * 0.12, height + 0.18, stairZEnd);
+      const supportCol = new THREE.Mesh(new THREE.BoxGeometry(0.1, topY, 0.1), steelStairMat);
+      supportCol.position.set(stairX + dirX * 0.72, topY / 2, stairZEnd - 0.72);
+      group.add(landing, supportCol);
 
       surfaces.push({
         minX: stairX - 0.95,

@@ -27,6 +27,7 @@ export class GameEngine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private skyDome: THREE.Mesh;
   private fakeShadow: THREE.Mesh;
   private mapData: MapBuildResult;
   private lootSystem = new LootSystem();
@@ -138,26 +139,32 @@ export class GameEngine {
     this.renderer.toneMappingExposure = 1.1;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#7ec8e3');
-    this.scene.fog = new THREE.Fog(0x7cb8d8, 28, 92);
+    this.scene.background = new THREE.Color('#9bc4df');
+    this.scene.fog = new THREE.Fog(0x9bc4df, 36, 125);
 
-    // Domo de cielo tropical con gradiente dorado de Guayaquil
-    const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(225, 16, 12),
-      new THREE.MeshBasicMaterial({ map: getSkyGradientTexture(), side: THREE.BackSide, fog: false }),
+    // Domo de cielo tropical continuo: sigue a la cámara para evitar recortes del far-plane
+    this.skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(280, 28, 18),
+      new THREE.MeshBasicMaterial({
+        map: getSkyGradientTexture(),
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
+      }),
     );
-    this.scene.add(skyDome);
+    this.skyDome.frustumCulled = false;
+    this.scene.add(this.skyDome);
 
-    this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.15, 240);
+    this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.15, 340);
 
-    // 3 luces sin castShadow (Hemisphere + Key Directional + Rim Directional)
-    const hemi = new THREE.HemisphereLight(0xbcd8ff, 0x3a2f22, 0.9);
+    // Iluminación diurna costera natural de 3 puntos (sin caras negras en contraluz ni shadow maps pesados)
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x736657, 1.18);
     this.scene.add(hemi);
-    const keyLight = new THREE.DirectionalLight(0xfff2d5, 1.4);
-    keyLight.position.set(4, 8, 3);
+    const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.38);
+    keyLight.position.set(18, 28, 14);
     this.scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0x88aaff, 0.45);
-    rimLight.position.set(-5, 4, -4);
+    const rimLight = new THREE.DirectionalLight(0x9ec5e8, 0.72);
+    rimLight.position.set(-16, 14, -18);
     this.scene.add(rimLight);
 
     // Sombra falsa radial bajo el jugador (cero shadow maps)
@@ -904,14 +911,17 @@ export class GameEngine {
       this.hudElapsed = 0;
     }
 
-    // Fog atmosférico suave: visibilidad nítida entre La 19, La 20 y el Callejón de Chambers
+    // Fog atmosférico costero suave sincronizado con el horizonte del skyDome
     const fog = this.scene.fog as THREE.Fog;
     if (fog) {
-      const targetNear = this.controller.isInPlane ? 52 : 28;
-      const targetFar = this.controller.isInPlane ? 185 : 92;
+      const targetNear = this.controller.isInPlane ? 65 : 36;
+      const targetFar = this.controller.isInPlane ? 230 : 125;
       fog.near = THREE.MathUtils.damp(fog.near, targetNear, 6, dt);
       fog.far = THREE.MathUtils.damp(fog.far, targetFar, 6, dt);
     }
+
+    // Mantener el cielo centrado en la cámara para horizonte infinito sin recortes poligonales
+    this.skyDome.position.copy(this.camera.position);
 
     // Actualizar sombra falsa del jugador (posición, escala con altura y opacidad aérea)
     const showShadow = !this.controller.isInPlane && !drivingVeh && this.localRig!.root.visible;

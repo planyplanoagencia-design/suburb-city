@@ -39,20 +39,28 @@ export class MinimapUI {
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(0, 0, w, h);
 
-    // Estero Salado (agua a la izquierda)
+    // Estero Salado (agua a la izquierda, sincronizado con SuburbMapBuilder x=-94..-58)
     ctx.fillStyle = '#0e7490';
-    ctx.fillRect(toX(-95), 0, 34 * scale, h);
+    ctx.fillRect(toX(-95), 0, 37.5 * scale, h);
 
-    // Calles principales (Chambers, Calle 20, Puentes)
+    // Calles reales sincronizadas: Chambers (z=0), Calle 20 (x=0), Calle 19 (x=-38), Calle 21 (x=42), Transversales (±46)
     ctx.fillStyle = '#334155';
-    ctx.fillRect(toX(-5.8), 0, 11.6 * scale, h);
-    ctx.fillRect(toX(-95), toY(-6.2), 191 * scale, 12.4 * scale);
-    ctx.fillRect(toX(-95), toY(-56.5), 191 * scale, 9.5 * scale);
-    ctx.fillRect(toX(-60), toY(47.2), 156 * scale, 9.5 * scale);
+    ctx.fillRect(toX(-5.3), 0, 10.6 * scale, h); // Calle 20
+    ctx.fillRect(toX(-42.8), 0, 9.6 * scale, h); // Calle 19
+    ctx.fillRect(toX(37.2), 0, 9.6 * scale, h); // Calle 21
+    ctx.fillRect(toX(-95), toY(-5.6), 191 * scale, 11.2 * scale); // Chambers + Puente
+    ctx.fillRect(toX(-95), toY(-50.5), 191 * scale, 9.0 * scale); // Transversal Norte
+    ctx.fillRect(toX(-58), toY(41.5), 154 * scale, 9.0 * scale); // Transversal Sur
 
-    // Cancha del barrio (azul)
+    // Callejón de Chambers (hormigón claro peatonal en z=-22 y ramal x=-19)
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(toX(-36), toY(-24.3), 76 * scale, 4.6 * scale);
+    ctx.fillRect(toX(-21.2), toY(-41), 4.4 * scale, 38 * scale);
+    ctx.fillRect(toX(-21.2), toY(7), 4.4 * scale, 34 * scale);
+
+    // Cancha de Indor del Barrio (x=27, z=25, 18×13.5)
     ctx.fillStyle = '#0284c7';
-    ctx.fillRect(toX(22), toY(21.5), 22 * scale, 15 * scale);
+    ctx.fillRect(toX(18), toY(18.25), 18 * scale, 13.5 * scale);
 
     // Casas
     for (const b of this.buildings) {
