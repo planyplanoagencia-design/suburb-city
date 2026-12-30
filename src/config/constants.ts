@@ -214,4 +214,4 @@ export const PRESET_GIRL: Omit<CharacterAppearance, 'name'> = {
   pack: 'drone_pack',
 };
 
-export const STORAGE_KEY_APPEARANCE = 'suburb_city_character_v1';
+export const STORAGE_KEY_APPEARANCE = 'suburb_city_appearance_v1';

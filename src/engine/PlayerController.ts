@@ -62,6 +62,10 @@ export class PlayerController {
     return this.isInPlane || this.isFreefalling || this.isParachuting;
   }
 
+  public get isAirborne(): boolean {
+    return !this.isGrounded || this.isAirDropping();
+  }
+
   public startInPlane(planePos: THREE.Vector3): void {
     this.position.copy(planePos);
     this.velX = 0;
@@ -144,7 +148,8 @@ export class PlayerController {
     adsFov = 44,
   ): void {
     const sensMult = input.aimHeld ? (adsFov < 30 ? 0.35 : 0.56) : 1.0;
-    this.yaw -= input.lookDeltaX * 0.0046 * sensMult;
+    const yawDelta = -input.lookDeltaX * 0.0046 * sensMult;
+    this.yaw += yawDelta;
     this.pitch = THREE.MathUtils.clamp(this.pitch + input.lookDeltaY * 0.0036 * sensMult, -0.45, 1.1);
     this.recoilPitch = THREE.MathUtils.damp(this.recoilPitch, 0, 12, dt);
 
@@ -192,6 +197,9 @@ export class PlayerController {
       input.sprint &&
       hasMove;
 
+    let impactVelY = this.velocityY;
+    let jumpEdge = false;
+
     if (this.isFreefalling || this.isParachuting) {
       const floorY = this.getGroundHeightAt(this.position.x, this.position.z, this.position.y, surfaces);
 
@@ -210,6 +218,7 @@ export class PlayerController {
       this.position.z = THREE.MathUtils.clamp(this.position.z + this.velZ * dt, -MAP_HALF_SIZE + 4, MAP_HALF_SIZE - 4);
 
       const fallSpeed = this.isFreefalling ? -22.0 : -8.5;
+      impactVelY = fallSpeed;
       this.position.y += fallSpeed * dt;
 
       if (hasMove) {
@@ -270,9 +279,11 @@ export class PlayerController {
         this.velocityY = 7.9;
         this.isGrounded = false;
         this.coyoteTimer = 0;
+        jumpEdge = true;
       }
 
       this.velocityY -= 22 * dt;
+      impactVelY = this.velocityY;
       this.position.y += this.velocityY * dt;
 
       if (this.position.y <= groundY) {
@@ -312,6 +323,9 @@ export class PlayerController {
       shooting: input.fireHeld,
       leanStrafe: input.moveX,
       leanForward: input.moveZ,
+      velY: impactVelY,
+      jumpEdge,
+      yawDelta,
     });
 
     const targetFov = this.isAiming ? adsFov : this.isSprinting ? 72 : this.isFreefalling ? 75 : 65;
@@ -323,6 +337,7 @@ export class PlayerController {
 
     const effectivePitch = THREE.MathUtils.clamp(this.pitch - this.recoilPitch, -0.45, 1.1);
     const camDist = this.isFreefalling || this.isParachuting ? 7.0 : this.isAiming ? 2.35 : input.fireHeld ? 3.4 : 4.55;
+    const baseHead = this.rig.cameraHeadOffset ?? 1.72;
     const camHeight =
       this.isFreefalling || this.isParachuting
         ? 2.8
@@ -330,7 +345,7 @@ export class PlayerController {
         ? 0.85
         : this.isCrouching
         ? 1.42
-        : 1.92;
+        : baseHead;
     const shoulderRight = this.isFreefalling || this.isParachuting ? 0 : this.isAiming ? 0.6 : 0.72;
 
     this.vFocus.set(

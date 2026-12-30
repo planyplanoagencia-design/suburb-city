@@ -15,6 +15,7 @@ import {
   SwatchOption,
 } from '../config/constants';
 import { AvatarRig, buildAvatar } from '../engine/AvatarBuilder';
+import { disposeTree } from '../engine/mergeStatic';
 import { CharacterAppearance, GameMode, MatchSettings, QualityPreset } from '../types/game';
 
 export class LobbyUI {
@@ -49,19 +50,24 @@ export class LobbyUI {
 
     // Preview 3D ultra-ligero del personaje
     const canvas = document.getElementById('avatar-preview-canvas') as HTMLCanvasElement;
-    this.previewRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.previewRenderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true });
     this.previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.previewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.previewRenderer.toneMappingExposure = 1.1;
 
     this.previewScene = new THREE.Scene();
     this.previewCamera = new THREE.PerspectiveCamera(40, 1, 0.1, 30);
     this.previewCamera.position.set(0, 1.25, 3.1);
     this.previewCamera.lookAt(0, 0.95, 0);
 
-    const hemi = new THREE.HemisphereLight('#ffffff', '#334155', 1.25);
+    const hemi = new THREE.HemisphereLight(0xbcd8ff, 0x3a2f22, 0.9);
     this.previewScene.add(hemi);
-    const dir = new THREE.DirectionalLight('#fff7ed', 0.9);
-    dir.position.set(2, 4, 3);
-    this.previewScene.add(dir);
+    const keyLight = new THREE.DirectionalLight(0xfff2d5, 1.4);
+    keyLight.position.set(4, 8, 3);
+    this.previewScene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x88aaff, 0.45);
+    rimLight.position.set(-5, 4, -4);
+    this.previewScene.add(rimLight);
 
     const pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(0.75, 0.85, 0.16, 16),
@@ -237,6 +243,7 @@ export class LobbyUI {
   private rebuildPreviewAvatar(): void {
     if (this.previewAvatar) {
       this.previewScene.remove(this.previewAvatar.root);
+      disposeTree(this.previewAvatar.root);
     }
     this.previewAvatar = buildAvatar(this.appearance, false);
     this.previewAvatar.root.rotation.y = this.previewYaw;
@@ -266,7 +273,9 @@ export class LobbyUI {
 
   private loadSavedAppearance(): CharacterAppearance {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY_APPEARANCE);
+      const raw =
+        localStorage.getItem(STORAGE_KEY_APPEARANCE) ||
+        localStorage.getItem('suburb_city_character_v1');
       if (!raw) return { ...DEFAULT_APPEARANCE };
       return { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) };
     } catch {

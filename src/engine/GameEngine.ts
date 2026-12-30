@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WEAPONS } from '../config/constants';
 import { LootItem, MatchSettings, PlayerInventory, PlayerVitals, RemotePlayerState } from '../types/game';
-import { AvatarRig, buildAvatar } from './AvatarBuilder';
+import { AvatarRig, buildAvatar, createFakeShadow, disposeAvatarCaches } from './AvatarBuilder';
 import { BotEntity, BotFireEvent, BotManager, RemoteTarget } from './BotManager';
 import { GlooWallSystem } from './GlooWallSystem';
 import { rayWorld } from './groundSafety';
@@ -23,7 +23,7 @@ export class GameEngine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
-  private sunLight: THREE.DirectionalLight;
+  private fakeShadow: THREE.Mesh;
   private mapData: MapBuildResult;
   private lootSystem = new LootSystem();
   private missionZone = new MissionSafeZone();
@@ -108,10 +108,12 @@ export class GameEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(1);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7ec8e3');
-    this.scene.fog = new THREE.Fog('#c7e6f5', 80, 210);
+    this.scene.fog = new THREE.Fog(0x1a2a4a, 14, 42);
 
     // Domo de cielo tropical con gradiente dorado de Guayaquil
     const skyDome = new THREE.Mesh(
@@ -122,17 +124,20 @@ export class GameEngine {
 
     this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.15, 240);
 
-    // Iluminación tropical costeña de Guayaquil
-    const hemi = new THREE.HemisphereLight('#fff7ed', '#475569', 1.15);
+    // 3 luces sin castShadow (Hemisphere + Key Directional + Rim Directional)
+    const hemi = new THREE.HemisphereLight(0xbcd8ff, 0x3a2f22, 0.9);
     this.scene.add(hemi);
-    this.sunLight = new THREE.DirectionalLight('#fef3c7', 1.05);
-    this.sunLight.position.set(52, 85, 36);
-    this.sunLight.shadow.mapSize.set(1024, 1024);
-    this.sunLight.shadow.camera.left = -80;
-    this.sunLight.shadow.camera.right = 80;
-    this.sunLight.shadow.camera.top = 80;
-    this.sunLight.shadow.camera.bottom = -80;
-    this.scene.add(this.sunLight);
+    const keyLight = new THREE.DirectionalLight(0xfff2d5, 1.4);
+    keyLight.position.set(4, 8, 3);
+    this.scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x88aaff, 0.45);
+    rimLight.position.set(-5, 4, -4);
+    this.scene.add(rimLight);
+
+    // Sombra falsa radial bajo el jugador (cero shadow maps)
+    this.fakeShadow = createFakeShadow();
+    this.fakeShadow.visible = false;
+    this.scene.add(this.fakeShadow);
 
     // Mapa estructurado de Guayaquil (5 zonas)
     this.mapData = buildSuburbMap();
@@ -186,6 +191,11 @@ export class GameEngine {
     if (this.localRig) {
       this.scene.remove(this.localRig.root);
       disposeTree(this.localRig.root);
+    }
+    if (!this.fakeShadow.parent) {
+      this.fakeShadow = createFakeShadow();
+      this.fakeShadow.visible = false;
+      this.scene.add(this.fakeShadow);
     }
 
     this.glooSystem.clear(this.mapData.colliders);
@@ -247,6 +257,18 @@ export class GameEngine {
     this.controls.setEnabled(false);
     this.net.leaveRoom();
     this.hud.hide();
+    // Liberar caché de texturas de avatares y sombra falsa al salir de la partida
+    if (this.localRig) {
+      this.scene.remove(this.localRig.root);
+      disposeTree(this.localRig.root);
+      this.localRig = null;
+    }
+    this.botManager.clear();
+    if (this.fakeShadow.parent) {
+      this.scene.remove(this.fakeShadow);
+      disposeTree(this.fakeShadow);
+    }
+    disposeAvatarCaches();
   }
 
   /** Sin servidor en tiempo real, la partida sigue completa en este celular. */
@@ -486,9 +508,7 @@ export class GameEngine {
     this.resScale = 1;
     this.slowTime = 0;
     this.renderer.setPixelRatio(this.basePixelRatio);
-    const shadows = q === 'high';
-    this.renderer.shadowMap.enabled = shadows;
-    this.sunLight.castShadow = shadows;
+    this.renderer.shadowMap.enabled = false;
     this.resize();
   }
 
@@ -762,6 +782,27 @@ export class GameEngine {
     if (this.hudElapsed >= 1 / 15) {
       this.renderHud(nearestLoot, vehiclePrompt, outsideZone, aliveTotal);
       this.hudElapsed = 0;
+    }
+
+    // Fog atmosférico: 14..42 en tierra, más amplio durante el vuelo del avión para ver Guayaquil
+    const fog = this.scene.fog as THREE.Fog;
+    if (fog) {
+      const targetNear = this.controller.isInPlane ? 45 : 14;
+      const targetFar = this.controller.isInPlane ? 175 : 42;
+      fog.near = THREE.MathUtils.damp(fog.near, targetNear, 6, dt);
+      fog.far = THREE.MathUtils.damp(fog.far, targetFar, 6, dt);
+    }
+
+    // Actualizar sombra falsa del jugador (posición, escala con altura y opacidad aérea)
+    const showShadow = !this.controller.isInPlane && !drivingVeh && this.localRig!.root.visible;
+    this.fakeShadow.visible = showShadow;
+    if (showShadow) {
+      const h = Math.max(0, this.controller.position.y);
+      const baseScale = Math.max(0.28, 1 - h * 0.055);
+      const airFade = this.controller.isAirborne ? 0.7 : 1.0;
+      this.fakeShadow.position.set(this.controller.position.x, 0.02, this.controller.position.z);
+      this.fakeShadow.scale.set(baseScale, baseScale, 1);
+      (this.fakeShadow.material as THREE.MeshBasicMaterial).opacity = 0.55 * airFade;
     }
 
     this.renderer.render(this.scene, this.camera);

@@ -296,16 +296,16 @@ select:focus {
 .swatch-btn {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
-  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
   cursor: pointer;
-  transition: transform 0.12s ease;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
 .swatch-btn.selected {
   border-color: #ffffff;
-  box-shadow: 0 0 0 2px var(--accent);
-  transform: scale(1.1);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 10px rgba(245, 158, 11, 0.65);
+  transform: scale(1.12);
 }
 
 .mode-toggle-row {

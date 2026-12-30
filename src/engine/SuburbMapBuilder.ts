@@ -236,8 +236,6 @@ export function buildSuburbMap(): MapBuildResult {
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(h.w, height, h.d), wallMat);
     body.position.set(h.x, height / 2, h.z);
-    body.castShadow = true;
-    body.receiveShadow = true;
     group.add(body);
 
     // Techo de zinc o terraza caminable con antepecho bajo (parapet)
