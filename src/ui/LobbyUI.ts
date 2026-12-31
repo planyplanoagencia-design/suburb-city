@@ -1,32 +1,29 @@
 import * as THREE from 'three';
 import './lobby.css';
 import {
-  BARRIO_PRESETS,
   BUILD_OPTIONS,
+  COLOR_OPTIONS,
   DEFAULT_APPEARANCE,
   FACE_OPTIONS,
   GLASSES_OPTIONS,
   HAIR_COLOR_OPTIONS,
   HAIR_OPTIONS,
-  JERSEY_OPTIONS,
   PACK_OPTIONS,
-  PANTS_OPTIONS,
-  SHOES_OPTIONS,
   SKIN_OPTIONS,
   STORAGE_KEY_APPEARANCE,
   STORAGE_KEY_WARDROBE,
   SwatchOption,
   STORAGE_KEY_DIFFICULTY,
+  TONE_OPTIONS,
   WEAPONS,
 } from '../config/constants';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../config/difficulty';
 import { AvatarEmoteId, AvatarRig, buildAvatar, createFakeShadow } from '../engine/AvatarBuilder';
 import { disposeTree } from '../engine/mergeStatic';
 import { soundFX } from '../engine/SoundFX';
-import { WeaponSounds } from '../engine/WeaponSounds';
 import type { MultiplayerClient, RoomReply } from '../net/MultiplayerClient';
 import { RoomPanel } from './RoomPanel';
-import { CharacterAppearance, Difficulty, GameMode, MatchSettings, QualityPreset, WeaponId } from '../types/game';
+import { CharacterAppearance, Difficulty, GameMode, HairStyleId, MatchSettings, OutfitId, QualityPreset, WeaponId } from '../types/game';
 
 type CreatorTab = 'face' | 'outfit' | 'gear' | 'weapons';
 
@@ -41,6 +38,7 @@ interface StudioSpark {
 }
 
 const WEAPON_ORDER: readonly WeaponId[] = ['m4_suburbio', 'ak_chambers', 'mp40_barrio', 'm1887_20', 'awm_estero'];
+const UNDER_HELMET: readonly HairStyleId[] = ['fade', 'long_wavy', 'ponytail', 'pigtails'];
 const SPARK_COUNT = 26;
 const DIFF_NOTE: Record<Difficulty, string> = {
   facil: 'Para aprender: rivales lentos y ayuda para apuntar.',
@@ -70,9 +68,9 @@ export class LobbyUI {
   private readonly sparks: StudioSpark[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
-  private readonly camTargetPos = new THREE.Vector3(0, 1.18, 3.3);
-  private readonly camTargetLook = new THREE.Vector3(0, 0.96, 0);
-  private readonly camCurrentLook = new THREE.Vector3(0, 0.96, 0);
+  private readonly camTargetPos = new THREE.Vector3(0, 1.2, 3.65);
+  private readonly camTargetLook = new THREE.Vector3(0, 1, 0);
+  private readonly camCurrentLook = new THREE.Vector3(0, 1, 0);
 
   private previewYaw = 0.22;
   private targetYaw: number | null = null;
@@ -84,11 +82,11 @@ export class LobbyUI {
   private active = true;
   private rafId = 0;
 
-  private readonly weaponSounds = new WeaponSounds(() => soundFX.getContext());
 
   private readonly lobbyEl = document.getElementById('lobby-screen')!;
   private readonly playEl = document.getElementById('lb-play')!;
   private readonly closetEl = document.getElementById('lb-closet')!;
+  private readonly kindBtns = document.querySelectorAll<HTMLButtonElement>('[data-outfit]');
   private readonly nameInput = document.getElementById('player-name-input') as HTMLInputElement;
   private readonly roomPanel: RoomPanel;
   private online = false;
@@ -106,6 +104,8 @@ export class LobbyUI {
       difficulty: () => this.difficulty,
       start: () => this.btnStart.click(),
       myId: () => net.getLocalId(),
+      side: () => this.appearance?.outfit, // el panel se dibuja antes de leer el personaje guardado
+      setSide: (side) => this.setOutfit(side),
     });
     this.wardrobe = this.loadWardrobe();
     this.appearance = this.loadSavedAppearance();
@@ -183,7 +183,6 @@ export class LobbyUI {
     this.previewScene.add(this.sparkMesh);
 
     this.bindEvents(canvas);
-    this.renderPresets();
     this.renderWardrobeSlots();
     this.renderSwatches();
     this.renderWeaponArsenal();
@@ -240,6 +239,10 @@ export class LobbyUI {
 
     this.nameInput.addEventListener('change', () => this.roomPanel.renamed());
 
+    this.kindBtns.forEach((b) =>
+      b.addEventListener('click', () => this.setOutfit(b.dataset.outfit as OutfitId)),
+    );
+
     // Pestañas del creador profesional
     document.querySelectorAll<HTMLButtonElement>('.creator-tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -265,7 +268,7 @@ export class LobbyUI {
     // Probar disparo del arma seleccionada
     document.getElementById('btn-test-weapon')?.addEventListener('click', () => {
       this.previewAvatar?.weaponModel?.onShot();
-      this.weaponSounds.shot(this.previewWeapon, 0.72);
+      soundFX.shot(this.previewWeapon);
       this.burstSparks(0xfacc15);
     });
 
@@ -387,8 +390,8 @@ export class LobbyUI {
       this.targetYaw = -0.35;
       this.triggerEmote('tactical', true);
     } else {
-      this.camTargetPos.set(0, 1.18, 3.3);
-      this.camTargetLook.set(0, 0.96, 0);
+      this.camTargetPos.set(0, 1.2, 3.65);
+      this.camTargetLook.set(0, 1, 0);
       this.targetYaw = 0.22;
     }
   }
@@ -404,7 +407,7 @@ export class LobbyUI {
         soundFX.playBooyah();
         this.burstSparks(0xfacc15);
       } else if (emote === 'tactical') {
-        this.weaponSounds.reload(this.previewWeapon);
+        soundFX.reload(true);
         this.burstSparks(0x38bdf8);
       } else {
         soundFX.playLoot();
@@ -432,25 +435,6 @@ export class LobbyUI {
     if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
   }
 
-  private renderPresets(): void {
-    const wrap = document.getElementById('preset-chips-row');
-    if (!wrap) return;
-    wrap.innerHTML = '';
-    for (const preset of BARRIO_PRESETS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `preset-chip${preset.id === 'girl' || preset.id === 'neon' ? ' girl' : ''}`;
-      btn.textContent = preset.label;
-      btn.addEventListener('click', () => {
-        this.appearance = { ...this.appearance, ...preset.data };
-        this.renderSwatches();
-        this.onAppearanceChanged(true);
-        this.triggerEmote(preset.id === 'tactico' ? 'tactical' : 'wave');
-      });
-      wrap.appendChild(btn);
-    }
-  }
-
   private renderWardrobeSlots(): void {
     const wrap = document.getElementById('wardrobe-slots');
     if (!wrap) return;
@@ -469,6 +453,7 @@ export class LobbyUI {
           this.nameInput.value = this.appearance.name;
           this.renderSwatches();
           this.onAppearanceChanged(true);
+          this.roomPanel.renamed();
         } else {
           this.wardrobe[i] = { ...this.appearance };
           this.saveWardrobe();
@@ -479,19 +464,27 @@ export class LobbyUI {
     }
   }
 
+  private setOutfit(outfit: OutfitId): void {
+    this.appearance.outfit = outfit;
+    this.renderSwatches();
+    this.onAppearanceChanged(true);
+    this.triggerEmote(outfit === 'militar' ? 'tactical' : 'wave', true);
+    this.roomPanel.renamed();
+  }
+
   private randomizeAppearance(): void {
     const pick = <T extends string>(arr: SwatchOption<T>[]): T => arr[Math.floor(Math.random() * arr.length)].id;
     this.appearance = {
       name: this.appearance.name,
-      jersey: pick(JERSEY_OPTIONS),
+      outfit: this.appearance.outfit,
+      tone: Math.floor(Math.random() * 4),
+      color: pick(COLOR_OPTIONS),
       hair: pick(HAIR_OPTIONS),
       hairColor: pick(HAIR_COLOR_OPTIONS),
       face: pick(FACE_OPTIONS),
       build: pick(BUILD_OPTIONS),
       glasses: pick(GLASSES_OPTIONS),
       skin: pick(SKIN_OPTIONS),
-      pants: pick(PANTS_OPTIONS),
-      shoes: pick(SHOES_OPTIONS),
       pack: pick(PACK_OPTIONS),
     };
     this.renderSwatches();
@@ -504,7 +497,9 @@ export class LobbyUI {
       this.appearance.face = id;
       this.onAppearanceChanged();
     }, true);
-    this.fillSwatches('hair-options', HAIR_OPTIONS, this.appearance.hair, (id) => {
+    // Bajo el casco solo se nota el cabello largo
+    const hairs = this.appearance.outfit === 'militar' ? HAIR_OPTIONS.filter((h) => UNDER_HELMET.includes(h.id)) : HAIR_OPTIONS;
+    this.fillSwatches('hair-options', hairs, hairs.some((h) => h.id === this.appearance.hair) ? this.appearance.hair : 'fade', (id) => {
       this.appearance.hair = id;
       this.onAppearanceChanged();
     }, true);
@@ -521,18 +516,15 @@ export class LobbyUI {
       this.onAppearanceChanged();
     }, true);
 
-    this.fillSwatches('jersey-options', JERSEY_OPTIONS, this.appearance.jersey, (id) => {
-      this.appearance.jersey = id;
+    this.fillSwatches('color-options', COLOR_OPTIONS, this.appearance.color, (id) => {
+      this.appearance.color = id;
       this.onAppearanceChanged();
     });
-    this.fillSwatches('pants-options', PANTS_OPTIONS, this.appearance.pants, (id) => {
-      this.appearance.pants = id;
+    this.fillSwatches('tone-options', TONE_OPTIONS[this.appearance.outfit], String(this.appearance.tone), (id) => {
+      this.appearance.tone = Number(id);
       this.onAppearanceChanged();
     });
-    this.fillSwatches('shoes-options', SHOES_OPTIONS, this.appearance.shoes, (id) => {
-      this.appearance.shoes = id;
-      this.onAppearanceChanged();
-    });
+    this.kindBtns.forEach((b) => b.classList.toggle('active', b.dataset.outfit === this.appearance.outfit));
 
     this.fillSwatches('build-options', BUILD_OPTIONS, this.appearance.build, (id) => {
       this.appearance.build = id;
@@ -561,7 +553,7 @@ export class LobbyUI {
         this.previewWeapon = id;
         this.previewAvatar?.weaponModel?.setWeapon(id);
         this.previewAvatar?.weaponModel?.startSwap();
-        this.weaponSounds.reload(id);
+        soundFX.reload(true);
         this.renderWeaponArsenal();
       });
       list.appendChild(btn);
@@ -623,7 +615,7 @@ export class LobbyUI {
       this.previewScene.remove(this.previewAvatar.root);
       disposeTree(this.previewAvatar.root);
     }
-    this.previewAvatar = buildAvatar(this.appearance, false);
+    this.previewAvatar = buildAvatar(this.appearance);
     this.previewAvatar.weaponModel?.setWeapon(this.previewWeapon);
     this.previewAvatar.root.rotation.y = this.previewYaw;
     this.previewScene.add(this.previewAvatar.root);

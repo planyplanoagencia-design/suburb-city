@@ -2,18 +2,8 @@ export type GameMode = 'squad' | 'solo';
 export type QualityPreset = 'low' | 'medium' | 'high';
 export type Difficulty = 'facil' | 'dificil' | 'leyenda';
 
-export type JerseyId =
-  | 'celeste10'
-  | 'rojinegro'
-  | 'azulgrana'
-  | 'blanca'
-  | 'marino'
-  | 'amarillo_negro'
-  | 'mostaza_rayas'
-  | 'tactico'
-  | 'vino'
-  | 'fucsia'
-  | 'lila';
+/** Los dos tipos de jugador. Solo cambia el traje: todos los chicos van en el mismo equipo */
+export type OutfitId = 'militar' | 'malandro';
 
 export type HairStyleId =
   | 'fade'
@@ -33,15 +23,17 @@ export type FaceStyleId = 'sonrisa' | 'serio' | 'estrella' | 'guino';
 
 export interface CharacterAppearance {
   name: string;
-  jersey: JerseyId;
+  outfit: OutfitId;
+  /** Tela del traje, de 0 a 3 */
+  tone: number;
+  /** Color propio: brazaletes, mochila, paracaídas, nombre y punto en el mapa */
+  color: string;
   hair: HairStyleId;
   hairColor?: string;
   face?: FaceStyleId;
   build: BodyBuildId;
   glasses: GlassesStyleId;
   skin: string;
-  pants: string;
-  shoes: string;
   pack: PackStyleId;
 }
 
@@ -88,12 +80,14 @@ export interface Zipline {
   b: [number, number, number];
 }
 
-export type WeaponId = 'm4_suburbio' | 'ak_chambers' | 'mp40_barrio' | 'm1887_20' | 'awm_estero';
+export type WeaponId = 'm4_suburbio' | 'ak_chambers' | 'mp40_barrio' | 'm1887_20' | 'awm_estero' | 'rompelatas';
+/** Armas que lastiman a personas (el Rompelatas solo rompe vehículos) */
+export type GunId = Exclude<WeaponId, 'rompelatas'>;
 
 export interface WeaponDef {
   id: WeaponId;
   name: string;
-  category: 'AR' | 'SMG' | 'SG' | 'SR';
+  category: 'AR' | 'SMG' | 'SG' | 'SR' | 'RL';
   damage: number;
   headshotDamage: number;
   fireRate: number; // segundos entre disparos
@@ -115,6 +109,8 @@ export interface WeaponDef {
 export interface WeaponSlot {
   def: WeaponDef;
   magAmmo: number;
+  /** Munición propia que no sale de la reserva común (cohetes) */
+  spare?: number;
 }
 
 export type LootType = 'weapon' | 'ammo' | 'medkit' | 'shield' | 'bag' | 'gloo' | 'helmet' | 'bombs';
@@ -162,6 +158,9 @@ export interface SafeZoneState {
   centerX: number;
   centerZ: number;
   currentRadius: number;
+  /** Centro del círculo siguiente */
+  nextX: number;
+  nextZ: number;
   targetRadius: number;
   timeRemaining: number;
   shrinking: boolean;
@@ -214,6 +213,9 @@ export interface RemotePlayerState {
   parachuting: boolean;
   crouching: boolean;
   moving: boolean;
+  /** Herido en el suelo, esperando que lo levanten */
+  down?: boolean;
+  /** 0 terminó, 1 fuera de juego por ahora (herido o volviendo por el cable) */
   hp: number;
   score: number;
   /** Nivel de armadura 0-3 y arma en mano, para dibujarlas en los demás celulares */
@@ -239,6 +241,7 @@ export interface NetStateMessage {
   parachuting: boolean;
   crouching: boolean;
   moving: boolean;
+  down: boolean;
   hp: number;
   score: number;
   arm?: number;

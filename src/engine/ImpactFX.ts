@@ -178,6 +178,12 @@ export class ImpactFX {
     this.emit(x + Math.cos(a) * 0.3, y, z + Math.sin(a) * 0.3, 0, 0.5, 0, 0.45, 0.9, 0, 0xfde047);
   }
 
+  /** Humo verdoso de los Hacheros al salir y al deshacerse */
+  public slime(x: number, y: number, z: number): void {
+    const a = Math.random() * 6.28;
+    this.emit(x + Math.cos(a) * 0.35, y, z + Math.sin(a) * 0.35, Math.cos(a), 0.9, Math.sin(a), 0.7, 1.6, 0, Math.random() < 0.5 ? 0x5f8c33 : 0x26331a);
+  }
+
   public burst(pos: THREE.Vector3, kind: ThrowableKind): void {
     if (kind === 'granada' || kind === 'cegadora') {
       const fire = kind === 'granada';

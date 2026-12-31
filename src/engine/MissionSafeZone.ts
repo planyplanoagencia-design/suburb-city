@@ -8,17 +8,34 @@ interface TargetVisual {
   hitMesh: THREE.Mesh;
 }
 
+/**
+ * Fases de la zona, en segundos y metros. El barrio jugable mide 136 m de lado y se corre a unos 6 m/s:
+ * el borde nunca avanza a más de 1,3 m/s, así que siempre da tiempo de salir caminando.
+ */
+const PHASES = [
+  { r: 62, wait: 75, close: 45 },
+  { r: 42, wait: 60, close: 40 },
+  { r: 26, wait: 50, close: 35 },
+  { r: 14, wait: 40, close: 30 },
+] as const;
+export const START_RADIUS = MAP_HALF_SIZE + 6;
+/** Calles donde puede terminar la partida; nunca en el centro de la cuadra */
+const FINALS: ReadonlyArray<readonly [number, number, string]> = [
+  [-30, -36, 'la zona A'], [30, 36, 'la zona B'], [30, -36, 'La 19 con Chambers'], [-30, 36, 'La 20 con Jaime Puig'],
+  [-30, 4, 'La 20'], [30, 4, 'La 19'], [0, -36, 'la calle Chambers'], [0, 36, 'Jaime Puig'],
+];
+
+const freshZone = (): SafeZoneState => ({
+  phase: 1, centerX: 0, centerZ: 0, currentRadius: START_RADIUS,
+  nextX: 0, nextZ: 0, targetRadius: PHASES[0].r, timeRemaining: PHASES[0].wait, shrinking: false,
+});
+
 export class MissionSafeZone {
   public readonly group = new THREE.Group();
-  public safeZone: SafeZoneState = {
-    phase: 1,
-    centerX: 0,
-    centerZ: 0,
-    currentRadius: MAP_HALF_SIZE + 8,
-    targetRadius: 56,
-    timeRemaining: 45,
-    shrinking: false,
-  };
+  public safeZone = freshZone();
+  /** Segundos de zona transcurridos y hacia dónde se cierra */
+  private zoneTime = 0;
+  private final = FINALS[0];
 
   public mission: MissionState = {
     step: 1,
@@ -58,15 +75,7 @@ export class MissionSafeZone {
     this.landed = false;
     this.lootedGear = false;
     this.droneScanned = false;
-    this.safeZone = {
-      phase: 1,
-      centerX: 0,
-      centerZ: 0,
-      currentRadius: MAP_HALF_SIZE + 6,
-      targetRadius: 56,
-      timeRemaining: 45,
-      shrinking: false,
-    };
+    this.syncZone(0, Math.floor(Math.random() * 1e6));
 
     // Limpiar objetivos previos
     for (const tv of this.targetVisuals) {
@@ -231,40 +240,46 @@ export class MissionSafeZone {
     };
   }
 
-  /** Pone la zona segura en el segundo exacto de la partida compartida */
-  public syncZone(elapsed: number): void {
-    this.safeZone = {
-      phase: 1,
-      centerX: 0,
-      centerZ: 0,
-      currentRadius: MAP_HALF_SIZE + 6,
-      targetRadius: 56,
-      timeRemaining: 45,
-      shrinking: false,
-    };
-    for (let t = Math.min(elapsed, 1200); t > 0; t -= 0.05) this.advanceZone(Math.min(0.05, t));
+  /** Pone la zona en el segundo exacto. La semilla decide el lado: en una sala es la misma para todos */
+  public syncZone(elapsed: number, seed: number): void {
+    this.final = FINALS[seed % FINALS.length];
+    this.zoneTime = 0;
+    this.safeZone = freshZone();
+    this.advanceZone(Math.max(0, elapsed));
   }
 
-  /** Progreso de la Zona Segura (estilo Free Fire) */
-  private advanceZone(dt: number): void {
-    this.safeZone.timeRemaining -= dt;
-    if (this.safeZone.timeRemaining <= 0) {
-      if (!this.safeZone.shrinking) {
-        this.safeZone.shrinking = true;
-        this.safeZone.timeRemaining = 25;
-      } else {
-        this.safeZone.shrinking = false;
-        this.safeZone.phase = Math.min(4, this.safeZone.phase + 1);
-        this.safeZone.targetRadius = Math.max(14, this.safeZone.targetRadius - 14);
-        this.safeZone.timeRemaining = 35;
-      }
-    }
+  /** Nombre del lugar hacia donde se cierra */
+  public get closesOn(): string {
+    return this.final[2];
+  }
 
-    if (this.safeZone.shrinking && this.safeZone.currentRadius > this.safeZone.targetRadius) {
-      this.safeZone.currentRadius = Math.max(
-        this.safeZone.targetRadius,
-        this.safeZone.currentRadius - dt * 1.4,
-      );
+  /** Cada círculo queda dentro del anterior y más cerca del punto final: se cierra hacia un lado */
+  private advanceZone(dt: number): void {
+    this.zoneTime += dt;
+    const z = this.safeZone;
+    const last = PHASES[PHASES.length - 1].r;
+    const at = (r: number) => (START_RADIUS - r) / (START_RADIUS - last);
+    let t = this.zoneTime;
+    let from = START_RADIUS;
+    for (let i = 0; i < PHASES.length; i++) {
+      const p = PHASES[i];
+      const end = t >= p.wait + p.close;
+      if (end && i < PHASES.length - 1) {
+        t -= p.wait + p.close;
+        from = p.r;
+        continue;
+      }
+      const k = Math.min(1, Math.max(0, (t - p.wait) / p.close));
+      z.phase = i + 1;
+      z.shrinking = k > 0 && k < 1;
+      z.timeRemaining = end ? 0 : z.shrinking ? p.wait + p.close - t : p.wait - t;
+      z.targetRadius = p.r;
+      z.currentRadius = from + (p.r - from) * k;
+      z.nextX = this.final[0] * at(p.r);
+      z.nextZ = this.final[1] * at(p.r);
+      z.centerX = this.final[0] * at(z.currentRadius);
+      z.centerZ = this.final[1] * at(z.currentRadius);
+      return;
     }
   }
 }

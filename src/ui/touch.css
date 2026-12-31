@@ -92,6 +92,8 @@
   text-align: center;
 }
 .tbtn[data-n='0'], .tbtn.cooling { filter: grayscale(1) brightness(0.65); }
+/* Con poca vida, curarse llama la atención */
+.tbtn.urgent { background: rgba(22, 163, 74, 0.85); color: #fff; opacity: 1; }
 .tbtn.active { background: rgba(245, 158, 11, 0.85); color: #111827; }
 /* El brillo rodea el dedo: se ve aunque el pulgar tape el botón */
 .tbtn.press { opacity: 1; background: rgba(var(--c), 0.35); box-shadow: 0 0 0 7px rgba(var(--c), 0.3), 0 0 22px rgba(var(--c), 0.75); }
@@ -100,7 +102,9 @@
 #tbtn-aim { --x: 58; --y: 166; --d: 54; --c: 254, 240, 138; }
 #tbtn-jump { --x: 150; --y: 132; --d: 54; }
 #tbtn-crouch { --x: 158; --y: 72; --d: 50; }
-#tbtn-reload { --x: 134; --y: 26; --d: 44; }
+#tbtn-reload { --x: 126; --y: 26; --d: 44; }
+#tbtn-heal { --x: 176; --y: 26; --d: 46; --c: 134, 239, 172; }
+#tbtn-swap { --x: 56; --y: 26; --d: 46; }
 #tbtn-dash { --x: 114; --y: 185; --d: 46; --c: 125, 211, 252; }
 #tbtn-gloo { --x: 210; --y: 150; --d: 48; --c: 103, 232, 249; }
 #tbtn-throw { --x: 216; --y: 94; --d: 50; --c: 249, 168, 212; }
@@ -123,13 +127,13 @@
 [data-ctx='ride'] #tbtn-seat svg { width: 20px; height: 18px; }
 [data-ctx='ride'] #tbtn-seat small { font-size: 8px; }
 .touch-controls:is([data-ctx='air'], [data-ctx='drive']):not(.editing) .tbtn:not(#tbtn-seat),
-.touch-controls[data-ctx='ride']:not(.editing) .tbtn:not(#tbtn-fire, #tbtn-fire-left, #tbtn-aim, #tbtn-reload, #tbtn-throw, #tbtn-bomb-pick, #tbtn-seat),
+.touch-controls[data-ctx='ride']:not(.editing) .tbtn:not(#tbtn-fire, #tbtn-fire-left, #tbtn-aim, #tbtn-reload, #tbtn-throw, #tbtn-bomb-pick, #tbtn-seat, #tbtn-heal, #tbtn-swap),
 .touch-controls:not(.can-swap) #tbtn-seat, .editing #tbtn-seat,
 [data-ctx='ride'] .joystick-zone { display: none; }
 #hud-layer:has(.touch-controls:is([data-ctx='air'], [data-ctx='drive'])) #crosshair { opacity: 0; }
 
 /* Lo que ya tiene botón táctil no se repite en el panel de abajo */
-.touch :is(#btn-use-gloo, #btn-use-throw, #btn-use-dash) { display: none; }
+.touch :is(#btn-use-medkit, #btn-use-gloo, #btn-use-throw, #btn-use-dash) { display: none; }
 .touch .action-prompt { left: auto; right: calc(248px + env(safe-area-inset-right)); transform: none; min-height: 40px; display: grid; place-items: center; }
 .touch .action-prompt.hidden { display: none; }
 .touch #bomb-tray { left: auto; right: calc(286px + env(safe-area-inset-right)); bottom: 72px; transform: none; }
@@ -144,18 +148,20 @@
 
 /* --- Ajustes --- */
 #settings-modal { z-index: 40; }
-.set-card { width: min(640px, 100%); max-height: calc(100dvh - 12px); overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; padding: 14px 18px; border-radius: 16px; background: #101a2b; border: 2px solid var(--accent); }
+.set-card { width: min(640px, 100%); max-height: calc(100dvh - 12px); overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 18px; padding: 14px 18px; border-radius: 16px; background: #101a2b; border: 2px solid var(--accent); }
 .set-card h2 { margin: 0; font-size: 18px; color: var(--accent); }
 .set-card label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; font-size: 13px; font-weight: 700; }
 .set-card input, .set-card select { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
 .set-card input { height: 26px; }
-.set-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.set-btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .set-card button:not(.start-btn) { min-height: 40px; border-radius: 10px; border: 1px solid var(--border); background: #1e293b; color: #fff; font-weight: 700; font-size: 12.5px; }
 .set-foot { display: flex; gap: 8px; }
 .set-foot > * { flex: 1; }
 .set-card #btn-exit-lobby { border-color: #f87171; color: #fecaca; }
 
-.set-card > :is(h2, .set-btns, .set-foot, label:nth-of-type(3)) { grid-column: 1 / -1; }
+.set-card > :is(h2, .set-btns, .set-foot) { grid-column: 1 / -1; }
+.set-card > label:nth-of-type(7) { grid-column: span 2; }
+.set-card #set-vib { grid-column: auto; width: 26px; }
 
 /* --- Acomodar mandos --- */
 #mando-editor { position: fixed; inset: 0; z-index: 45; background: rgba(8, 13, 24, 0.93); touch-action: none; }

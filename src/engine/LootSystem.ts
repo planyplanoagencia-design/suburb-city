@@ -55,8 +55,11 @@ export class LootSystem {
       { type: 'helmet', label: 'Casco Nv.2', amount: 2 },
     ];
 
+    const launcher = { type: 'weapon' as const, label: 'Rompelatas (solo vehículos)', amount: 3, weaponId: 'rompelatas' as const };
+
     spawns.forEach((pos, idx) => {
-      const tpl = templates[idx % templates.length];
+      // Una de cada dos mochilas deja su sitio al lanzacohetes: escaso, pero siempre hay
+      const tpl = idx % 32 === 24 ? launcher : templates[idx % templates.length];
       this.addLootItem(tpl.type, tpl.label, tpl.amount, pos.x, pos.y, pos.z, tpl.weaponId);
     });
     this.initialCount = this.records.length;
@@ -143,6 +146,17 @@ export class LootSystem {
     switch (item.type) {
       case 'weapon': {
         const def = WEAPONS[item.weaponId || 'm4_suburbio'];
+        if (def.id === 'rompelatas') {
+          // Trae sus propios cohetes; el otro espacio conserva siempre un arma normal
+          const had = inv.slots.find((s) => s?.def.id === 'rompelatas');
+          if (had) had.spare = Math.min(5, (had.spare ?? 0) + item.amount);
+          else {
+            if (inv.slots[1]) inv.slots[inv.activeSlot] = { def, magAmmo: 1, spare: item.amount - 1 };
+            else inv.slots[1] = { def, magAmmo: 1, spare: item.amount - 1 };
+            if (inv.slots[1]?.def.id === def.id) inv.activeSlot = 1;
+          }
+          return `Rompelatas: +${item.amount} cohetes. Solo vehículos y Hacheros`;
+        }
         if (!inv.slots[1]) {
           inv.slots[1] = { def, magAmmo: def.magSize };
           inv.activeSlot = 1;

@@ -8,7 +8,11 @@ const TRACERS: Record<WeaponId, { color: number; width: number; len: number; tra
   mp40_barrio: { color: 0xfde047, width: 0.042, len: 3.2, trail: 0, flash: 0.6 },
   m1887_20: { color: 0xff6b4a, width: 0.05, len: 2.4, trail: 0, flash: 1.5 },
   awm_estero: { color: 0x86efac, width: 0.07, len: 12, trail: 0.55, flash: 1.6 },
+  rompelatas: { color: 0xffb347, width: 0, len: 0, trail: 0, flash: 1.9 },
 };
+
+const ROCKET_SMOKE = [0xffd08a, 0xe5e7eb, 0xb6bcc6] as const;
+const WRECK_SMOKE = [0x3a3d44, 0x55585f, 0x7b7f87] as const;
 
 /** Cada bomba en capas: destello, volutas que se abren, polvo al ras del suelo, chispas y onda */
 interface BlastCfg {
@@ -276,6 +280,16 @@ export class CombatFX {
     p.ramp = ramp;
   }
 
+  /** Humo que deja el cohete al volar */
+  public rocketTrail(p: THREE.Vector3): void {
+    this.puff(p.x, p.y, p.z, 0, 0.3, 0, 0.12, 0.42, 0.55, ROCKET_SMOKE, 0);
+  }
+
+  /** Humo oscuro que sale de un vehículo destruido */
+  public wreckSmoke(p: THREE.Vector3): void {
+    this.puff(p.x + (Math.random() - 0.5) * 0.8, p.y + 0.9, p.z + (Math.random() - 0.5) * 0.8, 0, 1.5, 0, 0.3, 0.95, 1.7, WRECK_SMOKE, 0);
+  }
+
   public blast(x: number, y: number, z: number, kind: ThrowableType, radius: number, floorY: number): void {
     const b = this.blasts[this.blastCursor];
     this.blastCursor = (this.blastCursor + 1) % MAX_BLAST;
@@ -350,12 +364,12 @@ export class CombatFX {
     this.markMesh.instanceColor!.needsUpdate = true;
   }
 
-  /** Marca de bala pegada a la cara de la pared (o al suelo) donde impactó */
-  public bulletMark(p: THREE.Vector3, colliders: BoxCollider[], big: boolean): void {
+  /** Deja la marca y devuelve qué golpeó */
+  public bulletMark(p: THREE.Vector3, colliders: BoxCollider[], big: boolean): string | undefined {
     const size = (big ? 0.34 : 0.17) * (0.85 + Math.random() * 0.4);
     if (p.y < 0.06) {
       this.mark(p.x, 0.04, p.z, 0, 1, 0, size, 0x1f2328);
-      return;
+      return 'floor';
     }
     const e = 0.03;
     for (const c of colliders) {
@@ -364,8 +378,9 @@ export class CombatFX {
       const f = faces.indexOf(Math.min(...faces));
       const s = f % 2 ? 1 : -1;
       this.mark(p.x, p.y, p.z, f < 2 ? s : 0, f === 2 || f === 3 ? s : 0, f > 3 ? s : 0, size, 0x1f2328);
-      return;
+      return c.tag;
     }
+    return undefined;
   }
 
   public update(dt: number, camera: THREE.Camera): void {

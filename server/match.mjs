@@ -1,12 +1,16 @@
 // Partida compartida: el servidor guarda la vida de los rivales, los objetivos y el puntaje del equipo.
-// Todos los jugadores humanos son del mismo equipo: nadie puede hacer daño a otro niño.
+// Todos los jugadores humanos son del mismo equipo, salvo en las salas "contra amigos" (versus.mjs).
 import { num, safeId } from './safety.mjs';
+import { newVersus } from './versus.mjs';
 
 const BOTS = 11;
 const ALLIES = 3;
 const OBJECTIVES = 4;
 const LOOT = 80;
 const VEHICLES = 5;
+const ZOMBIES = 6;
+/** Igual que WRECK_SECS en VehicleSystem.ts */
+const WRECK_MS = 40_000;
 const MAX_WALLS = 40;
 const WALL_HP = 220;
 const HOST_TIMEOUT_MS = 2500;
@@ -18,15 +22,20 @@ const vec = (v) =>
 const DIFFICULTIES = ['facil', 'dificil', 'leyenda'];
 
 /** La dificultad la elige quien abre la partida; los que entran después juegan con esa */
-export function newMatch(difficulty) {
+export function newMatch(difficulty, versus = false) {
   return {
+    vs: versus ? newVersus() : null,
     difficulty: DIFFICULTIES.includes(difficulty) ? difficulty : 'dificil',
     startedAt: Date.now(),
-    hp: Array(BOTS).fill(100),
+    /** Para que todos calculen lo mismo: hacia dónde cierra la zona y dónde caen los rivales */
+    seed: Math.floor(Math.random() * 1e6),
+    /** Contra amigos no hay rivales de la computadora */
+    hp: Array(BOTS).fill(versus ? 0 : 100),
     objectives: new Set(),
     score: 0,
     loot: new Set(),
     vehicles: Array(VEHICLES).fill(null),
+    wrecks: Array(VEHICLES).fill(0),
     walls: new Map(),
     host: null,
     hostSeen: 0,
@@ -34,11 +43,14 @@ export function newMatch(difficulty) {
 }
 
 const enemiesLeft = (m) => m.hp.some((hp, i) => i >= ALLIES && hp > 0);
-export const matchOver = (m) => !enemiesLeft(m);
+export const matchOver = (m) => (m.vs ? Boolean(m.vs.over) : !enemiesLeft(m));
+
+const wrecked = (m, i) => i >= 0 && m.wrecks[i] > Date.now();
 
 export const matchState = (m) => ({
   type: 'match',
   difficulty: m.difficulty,
+  seed: m.seed,
   elapsed: (Date.now() - m.startedAt) / 1000,
   hp: m.hp.map((h) => Math.ceil(h)),
   objectives: [...m.objectives],
@@ -46,6 +58,7 @@ export const matchState = (m) => ({
   host: m.host,
   loot: [...m.loot],
   vehicles: m.vehicles,
+  wrecks: m.wrecks.map((t) => Math.max(0, (t - Date.now()) / 1000)),
   walls: [...m.walls].map(([wid, w]) => ({ id: wid, p: w.p, yaw: w.yaw, hp: w.hp })),
 });
 
@@ -81,8 +94,10 @@ export function pickHost(m, room) {
 }
 
 /** Valida un mensaje de juego. Devuelve lo que se reenvía: { all } a todos, { others } al resto o { self } al que envió. */
-export function handleMatch(m, msg, id, name) {
+export function handleMatch(m, msg, id, name, isFoe = () => false) {
   const isHost = m.host === id;
+  // A un vehículo destruido no se sube nadie hasta que vuelva
+  if (wrecked(m, msg.i) && (msg.type === 'veh' || msg.type === 'seat')) return { self: { type: 'veh_taken', i: msg.i } };
   switch (msg.type) {
     case 'bots': {
       if (!isHost || !Array.isArray(msg.b) || msg.b.length > BOTS) return null;
@@ -114,6 +129,17 @@ export function handleMatch(m, msg, id, name) {
       if (bot) return { others: { type: 'throw', id: '', bot, k, p, t } };
       return { others: { type: 'throw', id, k, p, yaw: num(msg.yaw, -1000, 1000), pitch: num(msg.pitch, -2, 2) } };
     }
+    // Hacheros: cada celular mueve los que persiguen a su jugador; los demás solo los ven
+    case 'zomb': {
+      if (!Array.isArray(msg.z) || msg.z.length > ZOMBIES) return null;
+      const z = msg.z.map((r) => (Array.isArray(r) ? [num(r[0], -100, 100), num(r[1], 0, 20), num(r[2], -100, 100), num(r[3], -10, 10)] : 0));
+      return { others: { type: 'zomb', id, z } };
+    }
+    case 'zhit': {
+      const i = int(msg.i, ZOMBIES);
+      if (i < 0 || typeof msg.to !== 'string') return null;
+      return { others: { type: 'zhit', to: msg.to.slice(0, 40), i, d: num(msg.d, 0, 999) } };
+    }
     case 'hit': {
       const i = int(msg.i, BOTS);
       if (i < 0 || m.hp[i] <= 0) return null;
@@ -133,7 +159,7 @@ export function handleMatch(m, msg, id, name) {
     }
     case 'objective': {
       const i = int(msg.i, OBJECTIVES);
-      if (i < 0 || m.objectives.has(i)) return null;
+      if (i < 0 || m.vs || m.objectives.has(i)) return null;
       m.objectives.add(i);
       m.score += 25;
       return { all: { type: 'objective', i, score: m.score, by: id, name } };
@@ -165,11 +191,13 @@ export function handleMatch(m, msg, id, name) {
       const i = int(msg.i, VEHICLES);
       if (i < 0) return null;
       const cur = m.vehicles[i];
-      if (cur?.by && cur.by !== id) return { self: { type: 'veh_taken', i } };
-      if (!msg.on && cur?.by !== id) return null;
+      if (msg.rv && !isHost) return null;
+      const who = msg.rv ? 'rival' : id; // a los rivales los lleva el celular que mueve los bots
+      if (cur?.by && cur.by !== who) return msg.rv ? null : { self: { type: 'veh_taken', i } };
+      if (!msg.on && cur?.by !== who) return null;
       const v = {
         x: num(msg.x, -100, 100), y: num(msg.y, 0, 5), z: num(msg.z, -100, 100),
-        r: num(msg.r, -1000, 1000), by: msg.on ? id : '',
+        r: num(msg.r, -1000, 1000), by: msg.on ? who : '',
         co: msg.on ? cur?.co ?? '' : '', // si el chofer se baja, el copiloto también
         bk: msg.on && msg.bk ? 1 : 0,
       };
@@ -181,9 +209,19 @@ export function handleMatch(m, msg, id, name) {
       const i = int(msg.i, VEHICLES);
       const v = i < 0 ? null : m.vehicles[i];
       if (!v) return null;
-      if (msg.on ? !v.by || v.by === id || v.co : v.co !== id) return null;
+      if (msg.on ? !v.by || v.by === id || v.by === 'rival' || v.co || isFoe(v.by) : v.co !== id) return null;
       v.co = msg.on ? id : '';
       return { all: { type: 'veh', i, ...v } };
+    }
+    case 'wreck': {
+      // Cohete: nunca contra un vehículo que lleva a un compañero
+      const i = int(msg.i, VEHICLES);
+      if (i < 0 || wrecked(m, i)) return null;
+      const by = m.vehicles[i]?.by;
+      if (by && by !== 'rival' && !isFoe(by)) return null;
+      m.vehicles[i] = null; // volverá a su sitio de salida
+      m.wrecks[i] = Date.now() + WRECK_MS;
+      return { all: { type: 'wreck', i, by: id } };
     }
     default:
       return null;

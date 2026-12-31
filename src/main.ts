@@ -43,7 +43,10 @@ const net = new MultiplayerClient({
   onRoomReply(reply) {
     lobby.onRoomReply(reply);
     // Entró a jugar y la sala ya no lo admite: la partida sigue con bots
-    if (reply.type === 'room_error' && engine.isRunning) hud.showToast('No se pudo entrar a la sala • Sigues con bots', 4);
+    if (reply.type === 'room_error' && engine.isRunning) {
+      if (!net.versus) hud.showToast('No se pudo entrar a la sala • Sigues con bots', 4);
+      engine.onMatchLost();
+    }
   },
   onMissionEvent(senderName, text) {
     hud.showToast(`${senderName} ${text}`, 2.6);

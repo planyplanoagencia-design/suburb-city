@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ARMOR, BOT_PROFILES, MAP_HALF_SIZE, WEAPONS } from '../config/constants';
+import { ALLY_COLOR, BOT_PROFILES, RIVAL_COLOR, MAP_HALF_SIZE, WEAPONS } from '../config/constants';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DifficultyConfig } from '../config/difficulty';
-import { BoxCollider, GameMode, SafeZoneState, ThrowableType, WalkableSurface, WeaponId } from '../types/game';
+import { BoxCollider, GameMode, GunId, SafeZoneState, ThrowableType, WalkableSurface, WeaponId } from '../types/game';
 import { AvatarRig, buildAvatar, createNameTagSprite } from './AvatarBuilder';
 import { blockedBy, groundAt, lineBlocked, rayWorld, unstick } from './groundSafety';
 import { disposeTree } from './mergeStatic';
+import { NavGrid, Spot } from './NavGrid';
 import type { DrivableVehicle, VehicleSystem } from './VehicleSystem';
 
 /** Cómo pelea un bot con cada arma */
@@ -19,14 +20,21 @@ interface BotGun {
   prefer: number;
   /** Desde aquí pierde puntería */
   reach: number;
+  /** Su manera de pelear */
+  style: Style;
 }
 
-const BOT_GUNS: Record<WeaponId, BotGun> = {
-  m4_suburbio: { damage: 7, burst: 4, rest: 1.0, prefer: 20, reach: 42 },
-  ak_chambers: { damage: 9, burst: 3, rest: 1.15, prefer: 24, reach: 46 },
-  mp40_barrio: { damage: 5, burst: 6, rest: 0.9, prefer: 11, reach: 22 },
-  m1887_20: { damage: 20, burst: 1, rest: 1.2, prefer: 6, reach: 12 },
-  awm_estero: { damage: 42, burst: 1, rest: 2.6, prefer: 44, reach: 90 },
+/** asalto: entra de frente y rápido · flanco: rodea · apoyo: dispara desde cobertura · tirador: lejos y cambia de sitio */
+type Style = 'asalto' | 'flanco' | 'apoyo' | 'tirador';
+/** Qué tanto busca cobertura cada estilo */
+const CAUTION: Record<Style, number> = { asalto: 0.3, flanco: 0.6, apoyo: 1, tirador: 1 };
+
+const BOT_GUNS: Record<GunId, BotGun> = {
+  m4_suburbio: { damage: 7, burst: 4, rest: 1.0, prefer: 20, reach: 42, style: 'apoyo' },
+  ak_chambers: { damage: 9, burst: 3, rest: 1.15, prefer: 24, reach: 46, style: 'flanco' },
+  mp40_barrio: { damage: 5, burst: 6, rest: 0.9, prefer: 11, reach: 22, style: 'flanco' },
+  m1887_20: { damage: 20, burst: 1, rest: 1.2, prefer: 6, reach: 12, style: 'asalto' },
+  awm_estero: { damage: 42, burst: 1, rest: 2.6, prefer: 44, reach: 90, style: 'tirador' },
 };
 const BOT_WEAPONS: readonly WeaponId[] = ['m4_suburbio', 'mp40_barrio', 'ak_chambers', 'm1887_20', 'awm_estero'];
 /** Contra otros bots pegan menos: la partida la decide el jugador */
@@ -54,6 +62,22 @@ interface BotMind {
   charge: number;
   blind: number;
   cover: number;
+  /** Sitio tapado que eligió, y desde dónde asoma a disparar */
+  spot: Spot | null;
+  peek: Spot;
+  /** Asomado (dispara) o escondido, y cuánto le queda así */
+  out: boolean;
+  phase: number;
+  /** Cuánto falta para volver a pensar si cubrirse */
+  plan: number;
+  /** Le pasó una bala cerca: apunta peor un momento */
+  rattled: number;
+  /** Balas en el cargador: al acabarse se cubre a recargar */
+  mag: number;
+  /** Lado por el que rodea (0 = no rodea) */
+  flank: number;
+  /** Camino por las calles hasta su destino */
+  route: Spot[];
   detour: number;
   detourSide: number;
   /** Se ve en el minimapa mientras sea mayor que 0 */
@@ -86,6 +110,12 @@ export interface BotEntity {
   tag: THREE.Sprite;
   /** Asiento ocupado en la Tricimoto/Camioneta del jugador (-1 si va a pie, 2 si maneja) */
   passengerSeat: -1 | 0 | 1 | 2;
+  /** Segundo de la partida en que toca suelo, y cuánto le falta (0 = ya está jugando) */
+  land: number;
+  fall: number;
+  /** Rival a bordo de un vehículo */
+  ride: DrivableVehicle | null;
+  atWheel: boolean;
 }
 
 export interface BotFireEvent {
@@ -124,7 +154,9 @@ export interface BotWorld {
   playerHeight: number;
   /** 0 a 1: cuánto cuesta darle por cómo se mueve */
   playerEvasion: number;
-  safeZone: SafeZoneState;
+  safeZone: SafeZoneState & { nextX?: number; nextZ?: number };
+  /** Compañero caído al que un aliado va a levantar */
+  rescue?: THREE.Vector3 | null;
   colliders: BoxCollider[];
   surfaces: WalkableSurface[];
   others: RemoteTarget[];
@@ -136,21 +168,22 @@ export interface BotWorld {
 const newMind = (): BotMind => ({
   sees: false, losTimer: Math.random() * 0.2, track: 0, react: 0, memory: new THREE.Vector3(), memoryAge: 99,
   burstLeft: 0, turn: 0, strafe: Math.random() < 0.5 ? -1 : 1, strafeTimer: 0, crouch: false, charge: 0,
-  blind: 0, cover: 0, detour: 0, detourSide: 1, reveal: 0, crouchBlend: 0,
+  blind: 0, cover: 0, spot: null, peek: { x: 0, z: 0 }, out: false, phase: 0, plan: 0, rattled: 0, mag: 0, flank: 0, route: [],
+  detour: 0, detourSide: 1, reveal: 0, crouchBlend: 0,
 });
 
 const armorGeos: THREE.BufferGeometry[] = [];
 const armorMats: THREE.Material[] = [];
-/** Chaleco (y casco) visibles: el jugador puede saber a quién le costará más tumbar */
-/** Chaleco (1) o chaleco y casco (2 o más), visible en bots y en los demás jugadores */
+/** Protección visible en bots y jugadores: hombreras (1) y además cuello alto (2 o más). No tapa el traje */
 export function armorMesh(level: number): THREE.Mesh {
   if (armorGeos.length === 0) {
-    const vest = new THREE.BoxGeometry(0.52, 0.44, 0.36).translate(0, 1.1, 0).toNonIndexed();
-    const helmet = new THREE.SphereGeometry(0.215, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.52).translate(0, 1.66, -0.01).toNonIndexed();
-    armorGeos.push(vest, mergeGeometries([vest, helmet], false)!);
-    armorMats.push(...[ARMOR[1], ARMOR[2]].map((a) => new THREE.MeshLambertMaterial({ color: a.color })));
+    const pads = [-1, 1].map((s) => new THREE.SphereGeometry(0.115, 8, 4, 0, Math.PI * 2, 0, 1.5).rotateZ(-s * 0.5).translate(s * 0.3, 1.31, 0).toNonIndexed());
+    const collar = new THREE.CylinderGeometry(0.15, 0.2, 0.12, 10, 1, true).translate(0, 1.42, -0.01).toNonIndexed();
+    armorGeos.push(mergeGeometries(pads)!, mergeGeometries([...pads, collar])!);
+    armorMats.push(...['#59636f', '#8d98a6'].map((color) => new THREE.MeshLambertMaterial({ color })));
   }
-  const m = new THREE.Mesh(armorGeos[Math.min(level, 2) - 1], armorMats[Math.min(level, 2) - 1]);
+  const k = Math.min(level, 2) - 1;
+  const m = new THREE.Mesh(armorGeos[k], armorMats[k]);
   m.userData.sharedAsset = true;
   return m;
 }
@@ -158,6 +191,8 @@ export function armorMesh(level: number): THREE.Mesh {
 export class BotManager {
   public readonly group = new THREE.Group();
   private bots: BotEntity[] = [];
+  /** Chicos del otro bando a los que la ayuda de puntería también mira */
+  public readonly foes: THREE.Vector3[] = [];
   private readonly vDir = new THREE.Vector3();
   private readonly vCamDir = new THREE.Vector3();
   private readonly vToBot = new THREE.Vector3();
@@ -172,6 +207,9 @@ export class BotManager {
 
   private cfg: DifficultyConfig = DIFFICULTIES[DEFAULT_DIFFICULTY];
   private bombTimer = 12;
+  private nav: NavGrid | null = null;
+  /** Pensar cuesta: solo un rival por cuadro busca camino o cobertura */
+  private thinking = false;
   private readonly vEye = new THREE.Vector3();
   private readonly vTgt = new THREE.Vector3();
   private readonly ndcA = new THREE.Vector3();
@@ -182,8 +220,58 @@ export class BotManager {
     this.bombTimer = cfg.bombEvery;
   }
 
+  /** Segundos de partida: con ellos todos los celulares ven caer a los rivales a la vez */
+  public clock = 0;
+
+  public placeRivals(spots: Array<{ x: number; z: number }>): void {
+    this.bots.filter((b) => !b.isAlly).forEach((b, i) => {
+      if (!spots[i]) return;
+      b.pos.set(spots[i].x, 0, spots[i].z);
+      b.targetPos.copy(b.pos);
+      b.netPos.copy(b.pos);
+    });
+  }
+
+  /** Rivales en tierra que no están peleando, los más cercanos a un punto */
+  public idleRivals(to: THREE.Vector3, count: number, ok: (p: THREE.Vector3) => boolean): BotEntity[] {
+    const free = this.bots.filter((b) => b.alive && !b.isAlly && b.fall <= 0 && !b.ride && !b.mind.sees && b.weaponId !== 'awm_estero' && ok(b.pos));
+    return free.sort((a, b) => a.pos.distanceToSquared(to) - b.pos.distanceToSquared(to)).slice(0, count);
+  }
+
+  public dropCrew(v: DrivableVehicle, colliders: BoxCollider[], surfaces: WalkableSurface[]): void {
+    let side = 2;
+    for (const b of this.bots) {
+      if (b.ride !== v) continue;
+      b.ride = null;
+      b.atWheel = false;
+      b.pos.set(v.pos.x + Math.cos(v.rotY) * side, 0, v.pos.z - Math.sin(v.rotY) * side);
+      unstick(b.pos, 0.42, colliders, surfaces);
+      b.targetPos.copy(b.pos);
+      side = -side;
+    }
+  }
+
+  public fallingRivals(): THREE.Vector3[] {
+    return this.bots.filter((b) => b.alive && !b.isAlly).map((b) => b.pos);
+  }
+
+  /** Baja en paracaídas. Devuelve true mientras no toque suelo: ni se mueve ni dispara */
+  private falling(b: BotEntity, dt: number): boolean {
+    if (b.fall <= 0) return false;
+    b.fall = Math.max(0, b.land - this.clock);
+    b.pos.y = b.fall * 3.1;
+    if (b.fall <= 0) return false;
+    b.rig.root.position.copy(b.pos);
+    b.rig.animate({
+      dt, speed: 0, grounded: false, crouching: false, prone: false, freefall: false, parachuting: true,
+      aiming: false, shooting: false, leanStrafe: 0, leanForward: 0,
+    });
+    return true;
+  }
+
   public spawnBots(spawns: Array<{ x: number; z: number }>, mode: GameMode): void {
     this.clear();
+    this.clock = 0;
     const allyCount = mode === 'squad' ? 3 : 0;
     const count = Math.min(BOT_PROFILES.length, spawns.length, 11);
 
@@ -193,13 +281,13 @@ export class BotManager {
       const profile = BOT_PROFILES[i];
       const sp = spawns[i];
       const isAlly = i < allyCount;
-      const rig = buildAvatar(profile, false);
+      const rig = buildAvatar(isAlly ? { ...profile, color: ALLY_COLOR } : profile);
       const weaponId = BOT_WEAPONS[i % BOT_WEAPONS.length];
       rig.weaponModel?.setWeapon(weaponId);
       const armor = isAlly ? 1 : this.cfg.armor[i % this.cfg.armor.length];
       if (armor > 0) rig.bodyGroup.add(armorMesh(armor));
 
-      const tag = createNameTagSprite(profile.name, isAlly ? '#22c55e' : '#ef4444', isAlly);
+      const tag = createNameTagSprite(profile.name, isAlly ? ALLY_COLOR : RIVAL_COLOR, isAlly);
       tag.position.set(0, 2.15, 0);
       rig.root.add(tag);
 
@@ -236,12 +324,16 @@ export class BotManager {
         weaponName: WEAPONS[weaponId].name,
         weaponId,
         armor,
-        mind: newMind(),
+        mind: { ...newMind(), mag: WEAPONS[weaponId].magSize },
         zoneDamage: 0,
         netPos: pos.clone(),
         netRot: 0,
         tag,
         passengerSeat: -1,
+        land: 9 + (i % 4) * 1.5 + Math.floor(i / 4),
+        fall: 9,
+        ride: null,
+        atWheel: false,
       });
     }
   }
@@ -321,7 +413,7 @@ export class BotManager {
   }
 
   public getAliveAllies(): BotEntity[] {
-    return this.bots.filter((b) => b.alive && b.isAlly);
+    return this.bots.filter((b) => b.alive && b.isAlly && b.fall <= 0);
   }
 
   public damageBot(
@@ -353,7 +445,38 @@ export class BotManager {
     b.mind.memory.copy(from);
     b.mind.memoryAge = 0;
     b.mind.strafeTimer = 0;
+    b.mind.route.length = 0;
+    this.duck(b);
     if (b.hp < 45 && b.mind.cover <= 0 && Math.random() < this.cfg.tactics) b.mind.cover = 2.6;
+  }
+
+  /** Reacciona a una bala: se esconde si ya tenía cobertura, o la busca enseguida */
+  private duck(b: BotEntity): void {
+    const m = b.mind;
+    m.rattled = 1.3;
+    if (Math.random() > this.cfg.tactics * (0.5 + 0.5 * CAUTION[BOT_GUNS[b.weaponId as GunId].style])) return;
+    if (m.spot) {
+      m.out = false;
+      m.phase = 0.8 + Math.random() * 0.9;
+    } else m.plan = 0;
+  }
+
+  /** Un tiro contra ellos: a quien le pasó cerca se asusta y sabe de dónde vino; los demás lo oyen */
+  public incoming(from: THREE.Vector3, to: THREE.Vector3, radius: number): void {
+    const dir = this.vDir.subVectors(to, from);
+    const len = Math.max(0.1, dir.length());
+    dir.divideScalar(len);
+    for (const b of this.bots) {
+      if (!b.alive || b.isAlly) continue;
+      this.vTgt.set(b.pos.x, b.pos.y + 1.2, b.pos.z).sub(from);
+      const along = THREE.MathUtils.clamp(this.vTgt.dot(dir), 0, len);
+      if (along < 2 || this.vTgt.addScaledVector(dir, -along).lengthSq() > 5) continue;
+      if (b.mind.rattled <= 0) this.duck(b);
+      if (b.mind.sees) continue;
+      b.mind.memory.copy(from);
+      b.mind.memoryAge = 0.4;
+    }
+    this.hear(from, radius);
   }
 
   /** Un disparo se oye: los rivales cercanos van a investigar */
@@ -363,6 +486,7 @@ export class BotManager {
       if (b.pos.distanceToSquared(pos) > radius * radius) continue;
       b.mind.memory.set(pos.x + (Math.random() - 0.5) * 8, 0, pos.z + (Math.random() - 0.5) * 8);
       b.mind.memoryAge = 1;
+      b.mind.route.length = 0;
       b.moveTimer = 0;
     }
   }
@@ -392,9 +516,10 @@ export class BotManager {
    * Muestra solo los nombres que se pueden leer y separa los que caerían uno encima de otro:
    * el segundo sube lo justo en pantalla.
    */
-  public layoutTags(camera: THREE.PerspectiveCamera): void {
+  public layoutTags(camera: THREE.PerspectiveCamera, taken: Array<{ x: number; y: number }>): void {
     const slots = this.tagSlots;
     slots.length = 0;
+    slots.push(...taken);
     const perM = 1 / Math.tan((camera.fov * Math.PI) / 360); // alto en pantalla de 1 m a 1 m de distancia
     const near = this.bots
       .filter((b) => {
@@ -469,8 +594,15 @@ export class BotManager {
   /** Este celular no mueve a los bots: solo sigue las posiciones que llegan. */
   public follow(dt: number): void {
     const k = Math.min(1, dt * 9);
+    this.clock += dt;
     for (const b of this.bots) {
       if (!b.alive) continue;
+      if (b.fall > 0) {
+        b.netPos.y = 0;
+        b.pos.x = b.netPos.x;
+        b.pos.z = b.netPos.z;
+        if (this.falling(b, dt)) continue;
+      }
       const dist = b.pos.distanceTo(b.netPos);
       if (dist > 12) b.pos.copy(b.netPos);
       else b.pos.lerp(b.netPos, k);
@@ -480,9 +612,9 @@ export class BotManager {
       b.rig.root.position.copy(b.pos);
       b.rig.animate({
         dt,
-        speed,
+        speed: b.netPos.y > 0.3 ? 0 : speed,
         grounded: true,
-        crouching: false,
+        crouching: b.netPos.y > 0.3, // va sentado en un vehículo
         prone: false,
         freefall: false,
         parachuting: false,
@@ -509,9 +641,8 @@ export class BotManager {
     const camRise = Math.asin(THREE.MathUtils.clamp(camDir.y, -1, 1));
     const toBot = this.vToBot;
 
-    for (const b of this.bots) {
-      if (!b.alive || b.isAlly) continue;
-      toBot.set(b.pos.x, b.pos.y + 1.05, b.pos.z).sub(camPos);
+    for (const at of [...this.fallingRivals(), ...this.foes]) {
+      toBot.set(at.x, at.y + 1.05, at.z).sub(camPos);
       const dist = toBot.length();
       if (dist > 68 || dist < 1.5) continue;
       toBot.divideScalar(dist);
@@ -521,7 +652,7 @@ export class BotManager {
       const angle = Math.hypot(Math.atan2(Math.sin(side), Math.cos(side)), rise / 2.4);
       // Nunca ayuda a apuntar a alguien que está detrás de pared o cortina de humo
       if (angle < bestScore && rayWorld(camPos, toBot, dist, colliders) >= dist - 0.5) {
-        this.vAim.set(b.pos.x, b.pos.y + 1.05, b.pos.z);
+        this.vAim.set(at.x, at.y + 1.05, at.z);
         if (isSmokeBlocked && isSmokeBlocked(camPos, this.vAim)) continue;
         bestScore = angle;
         found = true;
@@ -534,25 +665,32 @@ export class BotManager {
     const fires: BotFireEvent[] = [];
     this.throws.length = 0;
     this.lasers.length = 0;
+    this.nav ??= new NavGrid(w.colliders, w.surfaces);
+    this.thinking = false;
     this.bombTimer -= dt;
+    this.clock += dt;
     let turns = 0;
     for (const b of this.bots) if (b.alive && b.mind.turn > 0) turns++;
 
     for (let index = 0; index < this.bots.length; index++) {
       const b = this.bots[index];
-      if (!b.alive) continue;
+      if (!b.alive || this.falling(b, dt)) continue;
       const m = b.mind;
-      const gun = BOT_GUNS[b.weaponId];
+      const gun = BOT_GUNS[b.weaponId as GunId];
       b.moveTimer -= dt;
       b.fireCooldown -= dt;
       m.memoryAge += dt;
       m.reveal = Math.max(0, m.reveal - dt);
       m.blind = Math.max(0, m.blind - dt);
       m.cover = Math.max(0, m.cover - dt);
+      m.rattled = Math.max(0, m.rattled - dt);
+      m.plan -= dt;
 
       // Si el aliado va atrás en la Tricimoto, viaja con el jugador y dispara en movimiento
-      const riding = b.isAlly && b.passengerSeat >= 0 && w.vehicle !== null;
-      if (riding) w.vehicles.getSeatWorldPosition(w.vehicle!, b.passengerSeat === 2 ? 'driver' : (b.passengerSeat as 0 | 1), b.pos);
+      const car = b.isAlly ? (b.passengerSeat >= 0 ? w.vehicle : null) : b.ride;
+      const riding = car !== null;
+      const wheel = b.atWheel || b.passengerSeat === 2;
+      if (car) w.vehicles.getSeatWorldPosition(car, wheel ? 'driver' : ((b.isAlly ? b.passengerSeat : 0) as 0 | 1), b.pos);
 
       // ===== 1. ¿A quién? El más cercano que esté a la vista =====
       this.vEye.set(b.pos.x, b.pos.y + (m.crouch ? 1.1 : 1.45), b.pos.z);
@@ -583,7 +721,7 @@ export class BotManager {
       }
       for (let k = 0; k < this.bots.length; k++) {
         const o = this.bots[k];
-        if (!o.alive || o.isAlly === b.isAlly) continue;
+        if (!o.alive || o.fall > 0 || o.isAlly === b.isAlly) continue;
         // Un rival prefiere al jugador salvo que tenga a un aliado claramente más cerca
         const d = b.pos.distanceTo(o.pos) * (isPlayer ? 1.5 : 1);
         if (d < best && d < 42) {
@@ -632,7 +770,7 @@ export class BotManager {
           b.fireCooldown = Math.max(b.fireCooldown, 0.8);
         }
       }
-      const atWheel = riding && b.passengerSeat === 2; // con las manos en el volante no dispara
+      const atWheel = riding && wheel; // con las manos en el volante no dispara
       let mayFire = m.sees && m.track > m.react && !atWheel;
       if (mayFire && isPlayer && m.turn <= 0) {
         if (turns < this.cfg.shooters && b.fireCooldown <= 0) {
@@ -648,7 +786,7 @@ export class BotManager {
         const floor = groundAt(b.pos.x, b.pos.z, 0, w.surfaces);
         b.pos.y = floor <= 0.7 ? floor : 0;
       } else {
-        b.rig.root.rotation.y = w.vehicle!.rotY;
+        b.rig.root.rotation.y = car.rotY;
       }
       const crouched = m.crouch && !riding;
       m.crouchBlend = THREE.MathUtils.damp(m.crouchBlend, crouched ? 1 : 0, 10, dt);
@@ -678,7 +816,17 @@ export class BotManager {
         } else {
           if (m.burstLeft <= 0) m.burstLeft = gun.burst;
           m.burstLeft--;
+          m.mag--;
           b.fireCooldown = m.burstLeft > 0 ? WEAPONS[b.weaponId].fireRate * 1.35 : gun.rest * (0.8 + Math.random() * 0.5);
+          if (m.mag <= 0) {
+            // Cargador vacío: es el momento de atacarlo
+            const def = WEAPONS[b.weaponId];
+            m.mag = def.magSize;
+            m.burstLeft = 0;
+            b.fireCooldown = def.reloadTime * 1.3;
+            m.out = false;
+            m.phase = b.fireCooldown;
+          } else if (gun.style === 'tirador' && this.cfg.tactics > 0.5) m.spot = null; // tira una vez y cambia de sitio
           m.charge = 0;
           m.reveal = 2.5;
           shooting = true;
@@ -732,7 +880,7 @@ export class BotManager {
     const settled = 0.4 + 0.6 * Math.min(1, (b.mind.track - b.mind.react) / this.cfg.settle);
     const range = THREE.MathUtils.clamp(1.25 - (dist / gun.reach) * 0.55, 0.25, 1);
     const evade = isPlayer && !targetId ? 1 - w.playerEvasion : 0.85;
-    const accuracy = b.isAlly ? 0.42 : this.cfg.accuracy;
+    const accuracy = (b.isAlly ? 0.42 : this.cfg.accuracy) * (b.mind.rattled > 0 ? 0.7 : 1);
     const hit = Math.random() < accuracy * settled * range * evade;
     const to = this.vTgt.clone();
     if (!hit) {
@@ -778,16 +926,56 @@ export class BotManager {
     this.onBotKill?.(by, t);
   }
 
+  /** El que va a levantar al herido; los demás siguen cubriendo */
+  private medic(p: THREE.Vector3): BotEntity | null {
+    let best: BotEntity | null = null;
+    for (const b of this.bots) {
+      if (b.alive && b.isAlly && b.fall <= 0 && b.passengerSeat < 0 && (!best || b.pos.distanceToSquared(p) < best.pos.distanceToSquared(p))) best = b;
+    }
+    return best;
+  }
+
   /** Devuelve la velocidad a la que caminó */
   private move(b: BotEntity, dt: number, w: BotWorld, seen: THREE.Vector3 | null, prefer: number, dist: number): number {
     const m = b.mind;
     const smart = b.isAlly ? 0.6 : this.cfg.tactics;
     let speed = b.isAlly ? 5.4 : 4.7;
     m.strafeTimer -= dt;
+    const style = BOT_GUNS[b.weaponId as GunId].style;
+    if (m.sees && !m.spot && m.plan <= 0 && m.blind <= 0 && !this.thinking) {
+      m.plan = 2.5 + Math.random() * 2.5;
+      if (dist > 5 && Math.random() < smart * CAUTION[style]) this.findCover(b, w);
+    }
+    if (m.sees || m.memoryAge > 12) m.flank = 0;
+    else if (m.flank !== 0) speed = 5.6;
+    // La cobertura ya no sirve: lo rodearon, le perdió el rastro o quedó fuera de la zona
+    if (m.spot && (m.memoryAge > 7 || (!m.out && m.sees && m.phase < 0.6) || this.outside(m.spot, w.safeZone, 1))) m.spot = null;
 
-    if (m.blind > 0) {
+    const hurt = w.rescue && b.isAlly && this.medic(w.rescue) === b ? w.rescue : null;
+    if (hurt) {
+      seen = null; // deja la pelea y va derecho
+      m.spot = null;
+      const end = m.route[m.route.length - 1];
+      if (end && Math.hypot(end.x - hurt.x, end.z - hurt.z) > 3) m.route.length = 0;
+      b.targetPos.set(hurt.x, 0, hurt.z);
+      m.crouch = Math.hypot(hurt.x - b.pos.x, hurt.z - b.pos.z) < 1.6;
+      if (m.crouch) return 0;
+      speed = 5.6;
+    } else if (m.blind > 0) {
       speed = 1.6; // tropieza sin ver
       m.crouch = false;
+    } else if (m.spot) {
+      const at = m.out ? m.peek : m.spot;
+      const there = Math.hypot(at.x - b.pos.x, at.z - b.pos.z) < 0.6;
+      if (there) m.phase -= dt;
+      if (m.phase <= 0) {
+        m.out = !m.out;
+        m.phase = m.out ? 1.6 + Math.random() * 1.5 : 0.7 + Math.random() * 1.2;
+      }
+      b.targetPos.set(at.x, 0, at.z);
+      m.crouch = there && !m.out;
+      if (there) return 0;
+      speed = 4.6;
     } else if (m.cover > 0 && m.memoryAge < 6) {
       // Herido: se aparta de la línea de tiro hasta quedar tapado
       if (m.sees || b.moveTimer <= 0) {
@@ -802,26 +990,43 @@ export class BotManager {
       if (m.strafeTimer <= 0) {
         m.strafeTimer = 0.7 + Math.random() * 1.1;
         if (Math.random() < 0.6) m.strafe = -m.strafe;
-        m.crouch = b.weaponId !== 'm1887_20' && dist > 9 && Math.random() < 0.3 * smart;
+        m.crouch = style !== 'asalto' && dist > 9 && Math.random() < 0.3 * smart;
       }
       const dx = (seen.x - b.pos.x) / Math.max(0.1, dist);
       const dz = (seen.z - b.pos.z) / Math.max(0.1, dist);
       const push = THREE.MathUtils.clamp((dist - prefer) / 6, -1, 1);
       const side = m.strafe * (0.35 + 0.65 * smart);
       b.targetPos.set(b.pos.x + (dx * push - dz * side) * 6, 0, b.pos.z + (dz * push + dx * side) * 6);
-      speed = m.crouch || m.charge > 0 ? 0 : 2.6 + 0.9 * smart;
+      speed = m.crouch || m.charge > 0 ? 0 : style === 'asalto' && dist > 9 ? 3.4 + 1.6 * smart : 2.6 + 0.9 * smart;
     } else if (b.moveTimer <= 0) {
       m.crouch = false;
       b.moveTimer = 1.8 + Math.random() * 2;
+      m.route.length = 0;
       const z = w.safeZone;
-      const outside = Math.hypot(b.pos.x - z.centerX, b.pos.z - z.centerZ) > z.currentRadius * 0.85;
-      if (outside) {
-        const k = z.currentRadius * 0.6;
-        b.targetPos.set(z.centerX + (Math.random() - 0.5) * k, 0, z.centerZ + (Math.random() - 0.5) * k);
+      if (this.outside(b.pos, z, 0.85)) {
+        // Va hacia donde se cierra la zona, no solo a su centro de ahora
+        const k = z.targetRadius * 0.9;
+        b.targetPos.set((z.nextX ?? z.centerX) + (Math.random() - 0.5) * k, 0, (z.nextZ ?? z.centerZ) + (Math.random() - 0.5) * k);
+        b.moveTimer = 4;
       } else if (m.memoryAge < 12 && !b.isAlly) {
-        // Va a buscarlo donde lo vio u oyó, entrando por un costado
-        const a = Math.atan2(b.pos.x - m.memory.x, b.pos.z - m.memory.z) + m.strafe * smart * 0.9;
-        const back = Math.min(prefer * 0.5, b.pos.distanceTo(m.memory) * 0.5);
+        const away = b.pos.distanceTo(m.memory);
+        if (style === 'apoyo' && smart > 0.5 && m.memoryAge < 5 && away < 40) {
+          // Mantiene la línea de tiro mientras otros rodean
+          b.moveTimer = 0.6;
+          return 0;
+        }
+        if (m.flank === 0 && style !== 'tirador' && away > 10) {
+          let busy = 0;
+          for (const o of this.bots) if (o.alive && o.mind.flank !== 0) busy += 1;
+          if (busy < this.cfg.flankers) m.flank = m.strafe;
+        }
+        // Quien rodea entra por el costado o la espalda; el resto, casi de frente
+        const a = Math.atan2(b.pos.x - m.memory.x, b.pos.z - m.memory.z) + (m.flank !== 0 ? m.flank * 1.9 : m.strafe * smart * 0.6);
+        const back = m.flank !== 0 && away > 12 ? 11 : Math.min(prefer * 0.5, away * 0.5);
+        if (m.flank !== 0) {
+          b.moveTimer = 5;
+          if (away <= 12) m.flank = 0;
+        }
         b.targetPos.set(m.memory.x + Math.sin(a) * back, 0, m.memory.z + Math.cos(a) * back);
       } else if (b.isAlly && !w.playerSafe) {
         // Formación abierta: cada aliado tiene su lugar alrededor del jugador y no se amontonan
@@ -840,10 +1045,19 @@ export class BotManager {
       }
     }
 
-    this.vDir.subVectors(b.targetPos, b.pos);
-    this.vDir.y = 0;
+    // Lejos y sin nadie a la vista, va por las calles en vez de en línea recta contra las casas
+    if (!seen && m.blind <= 0 && m.route.length === 0 && !this.thinking && b.pos.distanceToSquared(this.vDir.set(b.targetPos.x, b.pos.y, b.targetPos.z)) > 36) {
+      this.thinking = true;
+      m.route = this.nav!.path(b.pos, b.targetPos);
+      if (m.route.length === 0) m.route.push({ x: b.targetPos.x, z: b.targetPos.z });
+    }
+    if (seen) m.route.length = 0;
+    while (m.route.length > 0 && Math.hypot(m.route[0].x - b.pos.x, m.route[0].z - b.pos.z) < 1) m.route.shift();
+    const step = m.route[0] ?? b.targetPos;
+    this.vDir.set(step.x - b.pos.x, 0, step.z - b.pos.z);
     const goal = this.vDir.length();
-    if (goal < 1.2 || speed <= 0) return 0;
+    // En una ruta se llega a cada esquina a menos de 1 m: parar antes los dejaba plantados a medio camino
+    if ((goal < 1.2 && m.route.length === 0) || speed <= 0) return 0;
     this.vDir.divideScalar(goal);
     if (m.detour > 0) {
       // Rodeando un obstáculo: camina pegado a la pared un momento
@@ -873,6 +1087,44 @@ export class BotManager {
       }
     }
     return speed;
+  }
+
+  private outside(p: Spot, z: SafeZoneState, part: number): boolean {
+    return Math.hypot(p.x - z.centerX, p.z - z.centerZ) > z.currentRadius * part;
+  }
+
+  /** Busca cerca un sitio donde el rival no lo alcance y desde el que pueda asomarse a disparar */
+  private findCover(b: BotEntity, w: BotWorld): void {
+    this.thinking = true;
+    const m = b.mind;
+    const threat = this.vTgt.set(m.memory.x, m.memory.y + 1.45, m.memory.z);
+    const at = this.vCamDir;
+    const sees = (x: number, y: number, z: number) => !lineBlocked(threat, at.set(x, y, z), w.colliders);
+    for (let r = 2; r <= 11; r += 3) {
+      const first = Math.random() * 12;
+      for (let k = 0; k < 12; k++) {
+        const a = ((first + k) * Math.PI) / 6;
+        const x = b.pos.x + Math.sin(a) * r;
+        const z = b.pos.z + Math.cos(a) * r;
+        if (!this.nav!.free(x, z) || Math.hypot(x - threat.x, z - threat.z) < 5 || sees(x, 0.95, z)) continue;
+        if (this.outside({ x, z }, w.safeZone, 0.95) || this.bots.some((o) => o !== b && o.mind.spot && Math.hypot(o.mind.spot.x - x, o.mind.spot.z - z) < 2)) continue;
+        // Muro bajo o auto: basta con ponerse de pie. Muro alto: un paso al costado.
+        const d = Math.max(1, Math.hypot(threat.x - x, threat.z - z));
+        const sx = (threat.z - z) / d;
+        const sz = -(threat.x - x) / d;
+        for (const side of [0, 1.5, -1.5, 2.6, -2.6]) {
+          const px = x + sx * side;
+          const pz = z + sz * side;
+          if (!this.nav!.free(px, pz) || !sees(px, 1.4, pz)) continue;
+          m.route.length = 0;
+          m.spot = { x, z };
+          m.peek = { x: px, z: pz };
+          m.out = false;
+          m.phase = 0.5 + Math.random() * 0.8;
+          return;
+        }
+      }
+    }
   }
 
   private zoneDamageTo(b: BotEntity, index: number, dt: number, z: SafeZoneState): void {

@@ -1,0 +1,26 @@
+.team-hud { position: absolute; inset: 0; z-index: 13; pointer-events: none; color: #fff; font-weight: 800; }
+.team-hud button { pointer-events: auto; min-height: 38px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 10px; background: rgba(15, 23, 42, 0.88); color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.team-hud [hidden] { display: none; }
+.team-panel {
+  position: absolute; top: 47%; left: 50%; width: 250px; transform: translateX(-50%); display: grid; gap: 5px; justify-items: center;
+  padding: 8px 12px; border-radius: 12px; background: rgba(15, 23, 42, 0.86); font-size: 15px; text-align: center;
+}
+.team-panel.help { top: 25%; width: 200px; padding: 5px 10px; font-size: 13px; }
+.team-panel span { font-size: 11.5px; font-weight: 600; }
+.team-panel button { padding: 0 14px; }
+.team-bar { width: 100%; height: 10px; overflow: hidden; border-radius: 5px; background: rgba(255, 255, 255, 0.2); }
+.team-bar i { display: block; height: 100%; background: #f59e0b; transform-origin: left; }
+.saving .team-bar i { background: #22c55e; }
+.is-down :is(.action-prompt, .crosshair) { display: none; }
+.is-down { box-shadow: inset 0 0 70px rgba(30, 58, 95, 0.95); }
+.team-mark { position: absolute; top: 0; left: 0; padding: 2px 7px 7px; border-radius: 7px; background: rgba(10, 15, 28, 0.72); border-left: 5px solid var(--own); font-size: 12px; line-height: 1.25; white-space: nowrap; }
+.team-mark i { position: absolute; left: 4px; right: 4px; bottom: 2px; height: 4px; border-radius: 2px; background: var(--own); box-shadow: 0 0 0 1px #0a0f1c; transform-origin: left; }
+.team-mark.faint { opacity: 0.68; }
+.team-mark.urgent { background: rgba(127, 29, 29, 0.9); font-size: 14px; }
+.team-calls { position: absolute; top: 10px; left: calc(250px + env(safe-area-inset-left)); display: flex; gap: 6px; }
+.team-open { width: 44px; height: 44px; font-size: 19px !important; }
+.team-list { display: none; grid-template-columns: 1fr 1fr; gap: 6px; }
+.open .team-list { display: grid; }
+.team-list button { min-width: 104px; min-height: 44px; }
+.team-sent { position: absolute; top: 30%; width: 100%; text-align: center; font-size: 13px; text-shadow: 0 1px 5px #000; }
+@media (max-height: 500px) { .team-calls { top: 48px; left: calc(104px + env(safe-area-inset-left)); } }

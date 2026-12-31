@@ -1,3 +1,4 @@
+import { soundFX } from '../engine/SoundFX';
 import './touch.css';
 import { InputState } from '../engine/PlayerController';
 import { ControlEditor } from './ControlEditor';
@@ -63,7 +64,13 @@ export class TouchControls {
   private enabled = false;
   /** Sensibilidad elegida en el lobby; se recuerda en este celular */
   private touchSens = 1;
-  private aimSens = 1;
+  /** Por aumento: sin apuntar, apuntando, 4× y 8× */
+  private readonly aimSens = [1, 1, 1, 1];
+  /** Lo fija el motor en cada cuadro */
+  public aimLevel = 0;
+  /** 0 a 1: cuánto se frena la vista porque hay un rival bajo la mira */
+  public brake = 0;
+  private vibrate = true;
   private touchModeVisible = false;
   private context: ControlContext = 'foot';
   private canSwap = false;
@@ -127,7 +134,7 @@ export class TouchControls {
         // Sin almacenamiento: se usa la media
       }
       const apply = () => {
-        set(Number(el.value) || 1);
+        set(Number(el.value));
         el.previousElementSibling!.textContent = `${Math.round(Number(el.value) * 100)}%`;
         try {
           localStorage.setItem(key, el.value);
@@ -139,7 +146,42 @@ export class TouchControls {
       apply();
     };
     slider('sens-look', 'suburb_city_sens', (v) => (this.touchSens = v));
-    slider('sens-aim', 'suburb_city_sens_aim', (v) => (this.aimSens = v));
+    slider('sens-aim', 'suburb_city_sens_aim', (v) => (this.aimSens[1] = v));
+    slider('sens-4x', 'suburb_city_sens_4x', (v) => (this.aimSens[2] = v));
+    slider('sens-8x', 'suburb_city_sens_8x', (v) => (this.aimSens[3] = v));
+    let all = 1;
+    let steps = 1;
+    slider('vol-all', 'suburb_city_vol', (v) => soundFX.setVolume((all = v), steps));
+    slider('vol-steps', 'suburb_city_vol_pasos', (v) => soundFX.setVolume(all, (steps = v)));
+    const check = (id: string, key: string, apply: (on: boolean) => void) => {
+      const el = $(id) as HTMLInputElement;
+      el.checked = true;
+      try {
+        el.checked = localStorage.getItem(key) !== '0';
+      } catch {
+        // Sin almacenamiento: encendido
+      }
+      apply(el.checked);
+      el.addEventListener('change', () => {
+        apply(el.checked);
+        try {
+          localStorage.setItem(key, el.checked ? '1' : '0');
+        } catch {
+          // No se pudo guardar; vale para esta visita
+        }
+      });
+    };
+    check('set-vib', 'suburb_city_vib', (on) => (this.vibrate = on));
+    check('set-zombies', 'suburb_city_hacheros', () => undefined);
+  }
+
+  public get touchMode(): boolean {
+    return this.touchModeVisible;
+  }
+
+  /** Vibración del celular (Android; el iPhone no la permite en la web) */
+  public buzz(ms: number): void {
+    if (this.vibrate && this.touchModeVisible) navigator.vibrate?.(ms);
   }
 
   /** Muestra solo los botones que sirven en este momento */
@@ -159,7 +201,9 @@ export class TouchControls {
   }
 
   private addLook(dx: number, dy: number): void {
-    const k = this.touchSens * (this.aimToggle ? this.aimSens : 1);
+    // Un giro rápido no se frena: solo ayuda a quien ya está apuntando
+    const slow = 1 - this.brake * Math.max(0, 1 - Math.hypot(dx, dy) / 22);
+    const k = this.touchSens * this.aimSens[this.aimLevel] * slow;
     this.touchLookX += dx * 1.75 * k;
     this.touchLookY += dy * 1.45 * k;
   }
@@ -462,7 +506,7 @@ export class TouchControls {
       if (!this.enabled) return;
 
       if (document.pointerLockElement === this.gameCanvas) {
-        const k = this.touchSens * (this.rightMouseDown ? this.aimSens : 1);
+        const k = this.touchSens * this.aimSens[this.aimLevel];
         this.mouseLookX += e.movementX * 1.15 * k;
         this.mouseLookY += e.movementY * 1.05 * k;
       } else if (this.rightMouseDown || this.leftDragActive) {
@@ -564,6 +608,8 @@ export class TouchControls {
     this.bindButton('btn-use-gloo', () => (this.glooQueued = true));
     this.bindButton('tbtn-drone', () => (this.droneQueued = true));
     this.bindButton('tbtn-seat', () => (this.droneQueued = true)); // en un vehículo, el dron es cambiar de puesto
+    this.bindButton('tbtn-heal', () => (this.medkitQueued = true));
+    this.bindButton('tbtn-swap', () => (this.swapWeaponQueued = true));
     this.bindButton('btn-use-medkit', () => (this.medkitQueued = true));
     this.bindButton('hud-action-prompt', () => (this.interactQueued = true));
 
@@ -615,6 +661,7 @@ export class TouchControls {
     let y = 0;
     let sliding = false;
     let pressed = false;
+    let touchedAt = -1e4;
     const press = () => {
       pressed = true;
       el.classList.add('press');
@@ -632,13 +679,14 @@ export class TouchControls {
     el.addEventListener('touchstart', (e) => {
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
+      touchedAt = e.timeStamp;
       if (!this.enabled || finger !== null) return;
       const t = e.changedTouches[0];
       finger = t.identifier;
       x = t.clientX;
       y = t.clientY;
       sliding = slack === 0;
-      navigator.vibrate?.(9);
+      this.buzz(9);
       press();
     });
     el.addEventListener('touchmove', (e) => {
@@ -662,7 +710,8 @@ export class TouchControls {
     // Con ratón (PC con los mandos a la vista)
     el.addEventListener('mousedown', (e) => {
       e.stopPropagation();
-      if (this.enabled) press();
+      // Tras un toque, algunos navegadores mandan además un clic: contarlo gastaría dos botiquines
+      if (this.enabled && e.timeStamp - touchedAt > 900) press();
     });
     window.addEventListener('mouseup', () => finger === null && release());
   }

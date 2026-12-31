@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { ARMOR, PLANE_FROM, PLANE_TO, THROWABLE_ORDER, THROWABLES, WEAPONS } from '../config/constants';
+import { RIVAL_COLOR } from '../config/constants';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, DifficultyConfig } from '../config/difficulty';
 import { LootItem, MatchSettings, PlayerInventory, PlayerVitals, RemotePlayerState, ThrowableType, WeaponDef, WeaponId } from '../types/game';
-import { AvatarRig, buildAvatar, createFakeShadow, disposeAvatarCaches } from './AvatarBuilder';
+import { AvatarRig, buildAvatar, createFakeShadow, createNameTagSprite, disposeAvatarCaches } from './AvatarBuilder';
 import { BotEntity, armorMesh, BotFireEvent, BotManager, RemoteTarget } from './BotManager';
 import { CombatFX } from './CombatFX';
 import { GlooWallSystem } from './GlooWallSystem';
-import { groundAt, lineBlocked, rayWorld } from './groundSafety';
+import { blockedBy, groundAt, lineBlocked, rayWorld } from './groundSafety';
 import { ImpactFX } from './ImpactFX';
 import { LootSystem } from './LootSystem';
 import { disposeTree, mergeStatic } from './mergeStatic';
@@ -16,14 +17,20 @@ import { getSkyGradientTexture } from './ProceduralTextures';
 import { soundFX } from './SoundFX';
 import { buildSuburbMap, MapBuildResult } from './SuburbMapBuilder';
 import { RIVAL_OWNER, ThrowEvent, ThrowableSystem } from './ThrowableSystem';
-import { VehicleSystem } from './VehicleSystem';
+import { DrivableVehicle, VehicleSystem, WRECK_SECS } from './VehicleSystem';
+import { Rocket, RocketSystem } from './RocketSystem';
 import { Stance, WeaponHandling } from './WeaponHandling';
-import { WeaponSounds } from './WeaponSounds';
 import { MatchMessage, MultiplayerClient } from '../net/MultiplayerClient';
 import { CombatHud } from '../ui/CombatHud';
 import { HudUI } from '../ui/HudUI';
 import { MinimapUI } from '../ui/MinimapUI';
+import { RivalRide } from './RivalRide';
+import type { Zombies } from './Zombies';
+import { Crowd, DropView, rivalDrops } from '../ui/DropView';
+import type { Practice } from '../ui/Practice';
 import { ReturnUI } from '../ui/ReturnUI';
+import { TeamHud } from '../ui/TeamHud';
+import { RESCUED_HP, Rescue, closeEnough } from './Rescue';
 import { TouchControls } from '../ui/TouchControls';
 
 /** Tramo del vuelo en que se puede saltar: del callejón Chambers a la zona A, la de tu equipo */
@@ -43,8 +50,10 @@ export class GameEngine {
   private glooSystem = new GlooWallSystem();
   private botManager = new BotManager();
   private vehicleSystem = new VehicleSystem();
+  private rockets = new RocketSystem();
   private weaponHandling = new WeaponHandling();
-  private weaponSounds = new WeaponSounds(() => soundFX.getContext());
+  /** Pisadas: lo recorrido desde la última, por personaje */
+  private readonly strides = new WeakMap<object, { x: number; z: number; d: number }>();
   private throwables = new ThrowableSystem();
   private impactFX = new ImpactFX();
   private combatFX = new CombatFX();
@@ -61,6 +70,23 @@ export class GameEngine {
   private controls: TouchControls;
   private minimap = new MinimapUI();
   private returnUI = new ReturnUI();
+  private readonly dropView = new DropView();
+  private crowds: Crowd[] | null = null;
+  private dropSeed = -1;
+  private readonly rivalRide = new RivalRide(this.botManager, this.vehicleSystem, (i, on) => {
+    const v = this.vehicleSystem.get(i);
+    if (this.shared && v) this.net.sendMatch({ type: 'veh', i, x: v.pos.x, y: v.pos.y, z: v.pos.z, r: v.rotY, on, rv: 1 });
+  });
+  private practice: Practice | null = null;
+  /** Los Hacheros se descargan aparte, mientras vas en el avión */
+  private zombies: Zombies | null = null;
+  private readonly prey = { pos: new THREE.Vector3(), vx: 0, vz: 0, safe: true, driving: 0 };
+  private zombieSendIn = 0;
+  private zombieTold = false;
+  private readonly zombieBox = document.getElementById('set-zombies') as HTMLInputElement;
+  private readonly settingsEl = document.getElementById('settings-modal')!;
+  private rescue = new Rescue();
+  private teamHud = new TeamHud((k) => this.net.sendMatch({ type: 'call', k }), () => this.giveUp());
   private wasSliding = false;
   private readonly isSmokeBetweenBound = (a: THREE.Vector3, b: THREE.Vector3) => this.throwables.isSmokeBetween(a, b);
   private readonly stance: Stance = {
@@ -134,6 +160,7 @@ export class GameEngine {
   private readonly vShotDir = new THREE.Vector3();
   private readonly vThrowOrigin = new THREE.Vector3();
   private readonly vBurstPos = new THREE.Vector3();
+  private readonly vRocket = new THREE.Vector3();
   private readonly vNdc = new THREE.Vector2();
 
   private vitals: PlayerVitals = this.freshVitals();
@@ -212,7 +239,7 @@ export class GameEngine {
     this.scene.add(this.missionZone.group);
     this.scene.add(this.glooSystem.group);
     this.scene.add(this.botManager.group);
-    this.scene.add(this.vehicleSystem.group);
+    this.scene.add(this.vehicleSystem.group, this.rockets.group);
     this.scene.add(this.throwables.group);
     this.scene.add(this.impactFX.group);
     this.scene.add(this.combatFX.group);
@@ -228,6 +255,8 @@ export class GameEngine {
     this.scene.add(this.planeGroup);
 
     this.controls = new TouchControls(this.canvas);
+    soundFX.blocked = (p) => lineBlocked(this.camera.position, p, this.mapData.colliders);
+    soundFX.warm();
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -238,7 +267,7 @@ export class GameEngine {
     const def = this.inv.slots[slot]!.def;
     this.equip();
     this.fireCooldown = Math.max(this.fireCooldown, 0.3); // sacar el arma toma un instante
-    this.weaponSounds.reload(def.id);
+    soundFX.reload(true);
     this.hud.showToast(`Equipado: ${def.name}`, 1.3);
   }
 
@@ -276,11 +305,13 @@ export class GameEngine {
     }
 
     this.glooSystem.clear(this.mapData.colliders);
-    this.localRig = buildAvatar(settings.appearance, false);
+    this.myColor = settings.appearance.color;
+    this.localRig = buildAvatar(settings.appearance);
     this.scene.add(this.localRig.root);
     this.controller = new PlayerController(this.localRig);
     this.controller.ziplines = this.mapData.ziplines;
     this.returnUI.reset();
+    this.rescue.reset();
 
     this.vitals = this.freshVitals();
     this.inv = this.freshInventory();
@@ -305,11 +336,17 @@ export class GameEngine {
     this.matchEnded = false;
     this.wasAirDropping = true;
 
-    this.onMatchLost(); // se vuelve a compartir cuando el servidor confirme la sala
+    this.out = false;
+    this.unshare(); // se vuelve a compartir cuando el servidor confirme la sala
     this.lootSystem.spawnAll(this.mapData.lootSpawns);
     this.missionZone.reset(this.mapData.missionSpots);
     this.botManager.spawnBots(this.mapData.botSpawns, settings.mode);
+    this.dropSeed = -1;
+    this.dropRivals(Math.floor(Math.random() * 1e6));
     this.vehicleSystem.spawnAll(this.mapData.vehicleSpawns);
+    this.rivalRide.reset();
+    this.rockets.clear();
+    this.zombies?.clear();
 
     // Iniciar vuelo del avión táctico sobre Guayaquil
     this.planeProgress = PLANE_FIRST;
@@ -323,7 +360,7 @@ export class GameEngine {
     this.net.joinRoom(settings.roomCode, settings.mode, settings.appearance, settings.difficulty);
     this.controls.setEnabled(true);
     this.hud.show();
-    this.hud.showToast(`Avión sobre el callejón Chambers • ¡Salta: tu equipo cae en la zona A y los rivales salen de la B!`, 3.4);
+    this.hud.showToast(`Avión sobre el callejón Chambers • Mira los carteles: dicen dónde caen los rivales`, 3.4);
 
     this.running = true;
     this.lastTime = performance.now();
@@ -337,7 +374,11 @@ export class GameEngine {
 
   public stopMatch(): void {
     this.running = false;
+    this.practice?.close();
+    this.zombies?.clear();
+    this.crowds = this.dropView.update(false, [], this.camera);
     this.returnUI.reset();
+    this.teamHud.clear();
     cancelAnimationFrame(this.rafId);
     this.controls.setEnabled(false);
     this.net.leaveRoom();
@@ -370,6 +411,15 @@ export class GameEngine {
 
   /** Sin servidor en tiempo real, la partida sigue completa en este celular. */
   public onMatchLost(): void {
+    // Contra amigos no se puede seguir solo: la sala te da por fuera
+    if (this.running && this.net.versus && !this.matchEnded) {
+      this.net.leaveRoom();
+      this.endMatch(false, 'SE CORTÓ LA SEÑAL');
+    }
+    this.unshare();
+  }
+
+  private unshare(): void {
     this.shared = false;
     this.isHost = false;
     this.botManager.onSharedDamage = null;
@@ -386,15 +436,25 @@ export class GameEngine {
         this.shared = true;
         this.useRoomDifficulty(msg.difficulty);
         msg.hp.forEach((hp: number, i: number) => this.botManager.setHp(i, hp));
-        this.missionZone.syncZone(msg.elapsed);
+        this.missionZone.syncZone(msg.elapsed, msg.seed ?? 0);
+        this.botManager.clock = msg.elapsed;
+        this.dropRivals(msg.seed ?? 0);
         const targets = this.missionZone.getTargets();
         for (const i of msg.objectives) if (targets[i]) this.missionZone.markTargetCompleted(targets[i].id, true);
         this.missionZone.onTargetDone = (i) => this.net.sendMatch({ type: 'objective', i });
         this.hud.teamScore = msg.score;
+        if (this.net.versus) {
+          this.returnUI.left = 1;
+          this.practice?.close();
+          this.showVersus();
+          const militar = this.settings!.appearance.outfit === 'militar';
+          this.hud.showToast(`Eres ${militar ? 'MILITAR' : 'MALANDRO'} • Saquen a todos los ${militar ? 'malandros' : 'militares'}`, 4);
+        }
         for (const i of msg.loot) this.lootSystem.removeShared(i);
         msg.vehicles.forEach((v: any, i: number) => {
           if (v) this.vehicleSystem.setRemote(i, v.x, v.y, v.z, v.r, v.by === this.net.getLocalId() ? '' : v.by, v.co, Boolean(v.bk));
         });
+        msg.wrecks?.forEach((s: number, i: number) => this.vehicleSystem.setWreck(i, s));
         for (const w of msg.walls) this.addSharedWall(w);
         this.setHost(msg.host);
         break;
@@ -427,9 +487,13 @@ export class GameEngine {
       case 'shot': {
         const w = WEAPONS[msg.w as keyof typeof WEAPONS];
         if (!w) return;
-        this.combatFX.tracer(this.vFrom.fromArray(msg.f), this.vTo.fromArray(msg.t), w.id);
+        this.vFrom.fromArray(msg.f);
+        this.vTo.fromArray(msg.t);
+        if (w.id === 'rompelatas') this.rockets.launch(this.vFrom, this.vTo, w.range, false, this.mapData.colliders);
+        else this.combatFX.tracer(this.vFrom, this.vTo, w.id, this.foeId(msg.id));
         this.combatFX.flash(this.vFrom, w.id);
-        this.weaponSounds.shot(w.id, this.loudness(this.vFrom));
+        soundFX.shot(w.id, this.vFrom);
+        if (this.isHost) this.botManager.incoming(this.vFrom, this.vTo, w.category === 'SR' ? 70 : 45);
         this.remoteShooting.set(msg.id, performance.now() + 250);
         break;
       }
@@ -469,6 +533,39 @@ export class GameEngine {
           this.syncSeats(msg.i);
         }
         break;
+      case 'call': {
+        const rp = this.net.getRemotePlayers().get(msg.id);
+        if (rp && this.teamHud.called(msg.id, msg.k)) soundFX.playLoot();
+        break;
+      }
+      case 'wreck':
+        if (this.shared) this.wreckVehicle(msg.i, msg.by === this.net.getLocalId());
+        break;
+      case 'zomb':
+        if (this.shared && this.zombieBox.checked) this.zombies?.setRemote(msg.id, msg.z);
+        break;
+      case 'zhit':
+        if (this.shared && msg.to === this.net.getLocalId()) this.zombies?.damageSlot(msg.i, msg.d);
+        break;
+      case 'vs_hit':
+        // La cabeza llega doblada: el casco propio decide cuánto queda
+        if (this.canBeHurt()) this.applyDamageToPlayer(msg.head ? msg.dmg / 2 : msg.dmg, this.vFrom.fromArray(msg.f), msg.head);
+        break;
+      case 'vs_down': {
+        this.showVersus(msg.kills);
+        const mine = msg.by === this.net.getLocalId();
+        const weapon = WEAPONS[msg.w as WeaponId]?.name ?? THROWABLES[msg.w as ThrowableType]?.name ?? 'Golpe Aéreo';
+        this.hud.pushKillFeed(msg.byName || 'El barrio', msg.name, msg.by ? weapon : 'fuera de zona', msg.head);
+        const at = this.remoteRigs.get(msg.id)?.root.position;
+        if (mine && at) this.countKill(msg.name, msg.head, at);
+        break;
+      }
+      case 'vs_end': {
+        const side = this.settings!.appearance.outfit;
+        this.showVersus(msg.kills);
+        this.endMatch(msg.win === side, msg.win ? `¡GANARON LOS ${msg.win === 'militar' ? 'MILITARES' : 'MALANDROS'}!` : 'NADIE QUEDÓ EN PIE');
+        break;
+      }
       case 'veh_taken':
         if (this.shared && this.vehicleSystem.indexOfActive() === msg.i) {
           this.leaveVehicle();
@@ -494,6 +591,26 @@ export class GameEngine {
     const k = Math.min(1, dt * 5);
     const beyond = (err: number, size: number) => Math.sign(err) * Math.max(0, Math.abs(err) - size / flat);
     this.controller!.nudgeAim(beyond(yaw, 0.22) * k, -beyond(rise, 0.35) * k);
+  }
+
+  /** La vista se frena al pasar sobre un rival: el pulgar puede detenerse en él. Solo en táctil. */
+  private brakeAim(scoped: boolean): void {
+    let brake = 0;
+    const c = this.controller!;
+    if (this.controls.touchMode && !c.isAirDropping() && !c.droneMode && this.getActiveWeaponSlot().def.id !== 'rompelatas') {
+      const zone = scoped ? 0.03 : 0.11;
+      const target = this.botManager.findAimAssistTarget(this.camera, zone, this.mapData.colliders, this.isSmokeBetweenBound);
+      if (target) {
+        const to = this.vTo.subVectors(target, this.camera.position);
+        const body = Math.atan(0.5 / Math.max(1, to.length()));
+        const off = to.angleTo(this.camera.getWorldDirection(this.vShotDir));
+        // Todo el freno sobre el cuerpo; se va soltando hasta un cuerpo y medio de distancia
+        brake = THREE.MathUtils.clamp(1 - (off - body) / (body * 1.5), 0, 1) * (0.28 + 0.22 * this.difficulty.aimAssist);
+        if (scoped) brake *= 0.6;
+      }
+    }
+    this.controls.brake = brake;
+    this.controls.aimLevel = scoped ? (this.zoomLevel > 0 ? 3 : 2) : c.isAiming ? 1 : 0;
   }
 
   /** Si el celular no llega a unos 40 FPS, baja la nitidez por pasos en vez de trabarse. */
@@ -532,7 +649,7 @@ export class GameEngine {
     if (vs.ridden === v && (!mine || !v.driver)) {
       this.leaveVehicle();
       this.hud.showToast('Tu chofer se bajó', 1.8);
-    } else if (mine && !vs.current && !this.returnUI.waiting) {
+    } else if (mine && !vs.current && !this.returnUI.waiting && !this.rescue.down) {
       vs.ridden = v;
       this.droveVehicleInMatch = true;
       this.dropScope();
@@ -565,6 +682,54 @@ export class GameEngine {
     } else {
       this.hud.showToast(this.shared && !this.isHost ? 'Un compañero de la sala puede subir atrás' : 'No llevas a nadie que maneje', 2);
     }
+  }
+
+  /** Los que llevan a alguien de mi equipo no se tocan */
+  private readonly friendly = (v: DrivableVehicle): boolean =>
+    v === this.vehicleSystem.current || (v.driver !== '' && v.driver !== 'rival' && !this.foeId(v.driver) && !(v as { rival?: boolean }).rival);
+
+  private readonly rocketTouch = (a: THREE.Vector3, b: THREE.Vector3, radius: number): THREE.Vector3 | null =>
+    this.vehicleSystem.hitBy(a, b, radius, this.friendly, this.vRocket) >= 0 ? this.vRocket : null;
+
+  private readonly rocketBoom = (r: Rocket): void => this.rocketBlast(this.vBurstPos.copy(r.pos), r.mine);
+
+  /** Estallido del cohete: a las personas no les hace nada */
+  private rocketBlast(p: THREE.Vector3, mine: boolean): void {
+    this.impactFX.burst(p, 'granada');
+    this.combatFX.blast(p.x, p.y, p.z, 'granada', 4, groundAt(p.x, p.z, p.y, this.mapData.surfaces));
+    soundFX.blast('granada', p);
+    this.controller!.addShake(Math.max(0, 0.8 - this.controller!.position.distanceTo(p) / 30));
+    if (!this.shared || this.isHost) this.botManager.hear(p, 40);
+    if (!mine) return;
+    const down = this.zombies?.blast(p, 4) ?? 0;
+    if (down > 0) this.hud.showToast(down > 1 ? `¡${down} Hacheros hechos humo!` : '¡Hachero hecho humo!', 1.8);
+    const i = this.vehicleSystem.hitBy(p, p, 2.6, this.friendly, this.vRocket);
+    if (i < 0) {
+      const parked = this.mapData.colliders.some((c) => c.tag === 'vehicle' && p.x > c.minX - 1 && p.x < c.maxX + 1 && p.z > c.minZ - 1 && p.z < c.maxZ + 1);
+      if (parked) this.hud.showToast('Los carros parqueados son cobertura: apunta a motos y tricimotos', 2.6);
+      return;
+    }
+    if (this.shared) this.net.sendMatch({ type: 'wreck', i });
+    else this.wreckVehicle(i, true);
+  }
+
+  /** Quien iba a bordo se baja ileso; el vehículo queda quemado y vuelve solo a su sitio */
+  private wreckVehicle(i: number, mine: boolean): void {
+    const v = this.vehicleSystem.get(i);
+    if (!v) return;
+    if (v === this.vehicleSystem.current) this.leaveVehicle();
+    this.rivalRide.eject(i);
+    this.vehicleSystem.setWreck(i, WRECK_SECS);
+    soundFX.impact('metal', v.pos);
+    if (mine) {
+      this.combatHud.hit();
+      this.hud.showToast(`¡Vehículo destruido! Vuelve en ${WRECK_SECS} s`, 2.4);
+    }
+  }
+
+  private showVersus(kills = { militar: 0, malandro: 0 }): void {
+    const militar = this.settings!.appearance.outfit === 'militar';
+    this.hud.teamScore = `TU BANDO ${militar ? kills.militar : kills.malandro} – ${militar ? kills.malandro : kills.militar}`;
   }
 
   private leaveVehicle(): void {
@@ -603,21 +768,27 @@ export class GameEngine {
   }
 
   private canBeHurt(): boolean {
-    return !this.matchEnded && !this.returnUI.waiting && this.landingGraceTimer <= 0 && !this.controller!.isAirDropping();
+    return !this.matchEnded && !this.out && !this.practice && !this.returnUI.waiting && !this.rescue.down && this.landingGraceTimer <= 0 && !this.controller!.isAirDropping();
   }
 
   private onBotDown(bot: BotEntity, isHead: boolean, weapon: string, killer: string, mine: boolean): void {
     this.hud.pushKillFeed(killer, bot.name, weapon, isHead);
     if (!mine) return;
-    this.combatHud.kill(bot.name, isHead);
+    this.countKill(bot.name, isHead, bot.pos);
+  }
+
+  private countKill(name: string, isHead: boolean, at: THREE.Vector3): void {
+    this.combatHud.kill(name, isHead);
     this.kills += 1;
     if (isHead) this.headshots += 1;
     soundFX.playElimination();
-    this.lootSystem.spawnDeathDrop(bot.pos.x, bot.pos.y, bot.pos.z);
+    this.lootSystem.spawnDeathDrop(at.x, at.y, at.z);
   }
 
   private updateBots(dt: number, airDropping: boolean): void {
+    if (this.net.versus) return;
     if (this.shared && !this.isHost) {
+      this.rivalRide.reset();
       this.botManager.follow(dt);
       if (performance.now() < this.netLasersUntil) {
         for (const l of this.netLasers) this.combatFX.laser(this.vFrom.fromArray(l), this.vTo.fromArray(l, 3), l[6] === 1);
@@ -628,7 +799,7 @@ export class GameEngine {
     if (this.shared) {
       for (const [id, rp] of this.net.getRemotePlayers()) {
         const rig = this.remoteRigs.get(id);
-        if (rig && rp.hp > 0 && !rp.parachuting) {
+        if (rig && rp.hp > 1 && !rp.parachuting) {
           others.push({ id, pos: rig.root.position, height: rp.crouching ? 1.05 : 1.38 });
         }
       }
@@ -646,12 +817,14 @@ export class GameEngine {
       smoke: this.isSmokeBetweenBound,
       vehicle: this.vehicleSystem.getActiveVehicle(),
       vehicles: this.vehicleSystem,
+      rescue: this.rescueSpot(),
     });
+    this.rivalRide.update(dt, this.missionZone.safeZone, [this.controller!.position, ...others.map((o) => o.pos)], this.mapData.colliders, this.mapData.surfaces);
     for (const l of this.botManager.lasers) this.combatFX.laser(l.from, l.to, l.urgent);
     for (const t of this.botManager.throws) {
       this.throwables.throwAt(t.kind, t.from, t.to, RIVAL_OWNER);
       if (this.shared) this.net.sendMatch({ type: 'throw', bot: true, k: t.kind, p: this.pack(t.from), t: this.pack(t.to) });
-      soundFX.playThrow();
+      soundFX.playThrow(t.from);
     }
     for (const bf of fires) {
       this.showBotShot(bf.from, bf.to, bf.weaponId);
@@ -682,9 +855,35 @@ export class GameEngine {
     }
   }
 
-  /** Volumen de algo que suena a esa distancia de la cámara */
-  private loudness(p: THREE.Vector3): number {
-    return 0.75 * Math.max(0, 1 - p.distanceTo(this.camera.position) / 95) ** 1.6;
+  /** Pasos de todos: los de los rivales se oyen más, para saber por dónde vienen */
+  private updateSteps(dt: number, seated: boolean): void {
+    const c = this.controller!;
+    soundFX.listen(this.camera.position, c.yaw);
+    const walk = (key: object, p: THREE.Vector3, vol: number, mine = false) => {
+      let s = this.strides.get(key);
+      if (!s) this.strides.set(key, (s = { x: p.x, z: p.z, d: 0 }));
+      const moved = Math.hypot(p.x - s.x, p.z - s.z);
+      s.x = p.x;
+      s.z = p.z;
+      if (moved > 12 * dt + 0.3) return; // va en vehículo o lo reubicaron
+      s.d += moved;
+      if (s.d < 1.9) return;
+      s.d = 0;
+      if (mine || p.distanceToSquared(c.position) < 700) soundFX.step(mine ? null : p, p.y > 2, vol);
+    };
+    // Agachado no haces ruido
+    if (!seated && !c.isAirborne && !c.isCrouching && !c.isProne && !c.isSliding) walk(this, c.position, c.isSprinting ? 0.2 : 0.12, true);
+    for (const b of this.botManager.getAliveBots()) {
+      if (b.passengerSeat < 0) walk(b, b.pos, b.isAlly ? 0.22 : 0.7);
+    }
+    for (const [id, rp] of this.net.getRemotePlayers()) {
+      const rig = this.remoteRigs.get(id);
+      if (rig && !rp.crouching && !rp.parachuting && !this.vehicleSystem.drivenBy(id)) walk(rig, rig.root.position, this.isFoe(rp) ? 0.7 : 0.3);
+    }
+  }
+
+  private impactSound(tag: string | undefined, at: THREE.Vector3): void {
+    if (tag) soundFX.impact(tag === 'floor' || tag === 'tree' ? 'suelo' : tag === 'cover' || tag === 'pole' || tag === 'vehicle' ? 'metal' : 'pared', at);
   }
 
   private showBotShot(from: THREE.Vector3, to: THREE.Vector3, weapon: WeaponId): void {
@@ -698,22 +897,82 @@ export class GameEngine {
     this.combatFX.flash(from, weapon);
     if (reach < len - 0.05) {
       this.impactFX.impact(this.vEnd, 'world');
-      this.combatFX.bulletMark(this.vEnd, this.mapData.colliders, false);
+      this.impactSound(this.combatFX.bulletMark(this.vEnd, this.mapData.colliders, false), this.vEnd);
     }
-    this.weaponSounds.shot(weapon, this.loudness(from));
+    soundFX.shot(weapon, from);
     // ¿Pasó silbando?
     const cam = this.camera.position;
     const along = THREE.MathUtils.clamp(this.vTmp.subVectors(cam, from).dot(this.vShotDir), 0, reach);
-    if (this.vTmp.copy(from).addScaledVector(this.vShotDir, along).distanceTo(cam) < 3) this.weaponSounds.whizz();
+    if (this.vTmp.copy(from).addScaledVector(this.vShotDir, along).distanceTo(cam) < 3) soundFX.whizz(this.vTmp);
   }
 
   private pack(v: THREE.Vector3): number[] {
     return [Math.round(v.x * 10) / 10, Math.round(v.y * 10) / 10, Math.round(v.z * 10) / 10];
   }
 
+  private myColor = '';
+
+  /** Contra amigos: ya no te quedan regresos y miras jugar a tu bando */
+  private out = false;
+
+  /** En las salas contra amigos, el otro traje es el otro bando */
+  private isFoe(rp: RemotePlayerState | undefined): boolean {
+    return Boolean(rp && this.net.versus && rp.appearance.outfit !== this.settings!.appearance.outfit);
+  }
+
+  private readonly foeId = (id: string): boolean => this.isFoe(this.net.getRemotePlayers().get(id));
+
+  private mates(): Map<string, RemotePlayerState> {
+    const all = this.net.getRemotePlayers();
+    return this.net.versus ? new Map([...all].filter(([, rp]) => !this.isFoe(rp))) : all;
+  }
+
+  /** En el mapa, tu bando siempre y un rival solo mientras dispara */
+  private onRadar(): Map<string, RemotePlayerState> {
+    const map = this.mates();
+    if (!this.net.versus) return map;
+    for (const [id, rp] of map) if (rp.hp <= 0) map.delete(id);
+    for (const [id, rp] of this.net.getRemotePlayers()) {
+      if (this.isFoe(rp) && (this.remoteShooting.get(id) ?? 0) + 1200 > performance.now()) {
+        map.set(id, { ...rp, appearance: { ...rp.appearance, color: RIVAL_COLOR } });
+      }
+    }
+    return map;
+  }
+
+  /** Rivales de verdad a los que se les puede acertar ahora */
+  private standingFoes(): Array<[string, AvatarRig]> {
+    if (!this.net.versus) return [];
+    return [...this.remoteRigs].filter(([id]) => {
+      const rp = this.net.getRemotePlayers().get(id);
+      return this.isFoe(rp) && rp!.hp > 1 && !rp!.parachuting;
+    });
+  }
+
+  private hitTargets(): THREE.Object3D[] {
+    return [...this.botManager.getEnemyHitObjects(), ...this.standingFoes().flatMap(([, rig]) => rig.root.userData.boxes)];
+  }
+
+  /** Nombre en rojo y zonas de impacto, como las de un rival de la computadora */
+  private armFoe(rig: AvatarRig, id: string, name: string): void {
+    const skin = new THREE.MeshBasicMaterial({ visible: false });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.15, 0.72), skin);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 6), skin);
+    body.userData = { foe: id };
+    head.userData = { foe: id, isHead: true };
+    const tag = createNameTagSprite(name, RIVAL_COLOR, false);
+    tag.position.y = 2.15;
+    rig.root.add(body, head, tag);
+    rig.root.userData.boxes = [body, head];
+    rig.root.userData.tag = tag;
+  }
+
   public syncRemotePlayers(remotes: Map<string, RemotePlayerState>): void {
+    if (this.net.color) this.localRig?.setColor((this.myColor = this.net.color));
     for (const [id, rig] of this.remoteRigs.entries()) {
-      if (!remotes.has(id)) {
+      const rp = remotes.get(id);
+      // También si en la revancha cambió de traje, y con él de bando
+      if (!rp || rig.root.userData.side !== rp.appearance.outfit + this.isFoe(rp)) {
         this.scene.remove(rig.root);
         disposeTree(rig.root);
         this.remoteRigs.delete(id);
@@ -721,7 +980,10 @@ export class GameEngine {
     }
     for (const [id, rp] of remotes.entries()) {
       if (!this.remoteRigs.has(id)) {
-        const rig = buildAvatar(rp.appearance, true);
+        const foe = this.isFoe(rp);
+        const rig = buildAvatar(foe ? { ...rp.appearance, color: RIVAL_COLOR } : rp.appearance);
+        rig.root.userData.side = rp.appearance.outfit + foe;
+        if (foe) this.armFoe(rig, id, rp.name);
         rig.root.position.set(rp.x, rp.y, rp.z);
         this.scene.add(rig.root);
         this.remoteRigs.set(id, rig);
@@ -765,17 +1027,28 @@ export class GameEngine {
       this.fpsSamples += 1;
     }
 
+    // Jugando solo o con bots, abrir los ajustes detiene la partida. En una sala no se puede: los demás siguen
+    if (!this.shared && !this.settingsEl.classList.contains('hidden')) {
+      this.matchStartTime += dt * 1000;
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     // Animar agua del Estero Salado
     const waterMat = this.mapData.waterMesh.material as THREE.MeshLambertMaterial;
     if (waterMat.map) waterMat.map.offset.y += dt * 0.03;
 
     const input = this.controls.consumeInput(dt);
-    if (this.returnUI.waiting) {
-      input.moveX = input.moveZ = 0;
+    this.practice?.update(input, dt);
+    if (this.returnUI.waiting || this.rescue.down || this.out) {
       input.prone = true;
       input.fireHeld = input.aimHeld = input.jumpPressed = input.jumpEdge = input.interactPressed = input.glooPressed = false;
       input.medkitPressed = input.throwHeld = input.throwRelease = input.dashPressed = input.droneTogglePressed = false;
-      if (this.returnUI.update(dt)) this.returnByCable();
+      input.reloadPressed = input.swapWeaponPressed = false;
+    }
+    if (this.returnUI.waiting || this.out) {
+      input.moveX = input.moveZ = 0;
+      if (this.returnUI.waiting && this.returnUI.update(dt)) this.returnByCable();
     }
 
     // Actualizar vuelo del avión
@@ -910,6 +1183,7 @@ export class GameEngine {
         scoped,
       );
       this.updateSights(dt, activeDef, scoped);
+      this.brakeAim(scoped);
 
       // Sonido de deslizamiento y salida limpia de crouch al terminar el slide
       if (this.controller.isSliding && !this.wasSliding) {
@@ -952,13 +1226,15 @@ export class GameEngine {
     }
 
     const airDropping = this.controller.isAirDropping();
-    this.controls.setContext(airDropping || this.controller.droneMode ? 'air' : riding ? 'ride' : drivingVeh ? 'drive' : 'foot');
+    this.controls.setContext(airDropping || this.controller.droneMode || this.rescue.down ? 'air' : riding ? 'ride' : drivingVeh ? 'drive' : 'foot');
     this.controls.setCanSwap(Boolean(this.vehicleSystem.getActiveVehicle()) && (riding || this.botManager.seatTaken(0)));
     if (this.wasAirDropping && !airDropping) {
       this.wasAirDropping = false;
       this.landingGraceTimer = 3.5; // Protección inicial al aterrizar
       soundFX.playLoot();
-      this.hud.showToast('¡Aterrizaste! Auto-loot activo • Busca lo amarillo para subir a los techos', 2.8);
+      this.hud.showToast(`La zona se cierra hacia ${this.missionZone.closesOn} • Lo amarillo sube a los techos`, 3.4);
+      void this.startPractice();
+      void this.loadZombies();
     }
     if (this.landingGraceTimer > 0) this.landingGraceTimer -= dt;
 
@@ -989,7 +1265,7 @@ export class GameEngine {
 
     const nearestVeh =
       !airDropping && !this.controller.droneMode && !veh
-        ? this.vehicleSystem.getNearestVehicle(this.controller.position.x, this.controller.position.z)
+        ? this.vehicleSystem.getNearestVehicle(this.controller.position.x, this.controller.position.z, this.foeId)
         : null;
 
     if (nearestVeh && !nearestLoot) {
@@ -1111,6 +1387,8 @@ export class GameEngine {
       this.handleFire();
     }
 
+    this.rockets.update(dt, this.rocketTouch, this.rocketTrail, this.rocketBoom);
+    this.vehicleSystem.updateWrecks(dt, this.wreckSmoke);
     this.throwables.update(dt, this.mapData.colliders, this.mapData.surfaces, this.camera.quaternion, this.onThrowEvent);
     this.impactFX.update(dt);
     this.combatFX.update(dt, this.camera);
@@ -1129,17 +1407,21 @@ export class GameEngine {
     if (outsideZone && !this.wasOutside && veh?.back) this.hud.showToast('Esta calle quedó fuera de la zona: bájate y sigue a pie', 3);
     this.wasOutside = outsideZone;
 
-    const aliveEnemies = this.botManager.getAliveEnemiesCount();
-    const aliveTotal = 1 + this.net.getRemotePlayers().size + this.botManager.getAliveBots().length;
+    this.updateZombies(dt, veh !== null);
 
-    if (!this.matchEnded && (aliveEnemies === 0 || (justCompletedAll && !this.shared))) {
+    const aliveEnemies = this.botManager.getAliveEnemiesCount();
+    const { versus } = this.net;
+    const humans = [...this.net.getRemotePlayers().values()].filter((rp) => !versus || rp.hp > 0).length;
+    const aliveTotal = (this.out ? 0 : 1) + humans + (versus ? 0 : this.botManager.getAliveBots().length);
+    if (this.out) this.vitals.hp = 0; // la zona no baja de 5
+
+    if (!this.matchEnded && !versus && (aliveEnemies === 0 || (justCompletedAll && !this.shared))) {
       this.endMatch(true);
     } else if (justCompletedAll && this.shared) {
       this.hud.showToast('¡Misión del barrio completa! Ayuda a tu equipo a ganar', 3);
     }
 
     // Sincronización online
-    // Al terminar en modo nube se deja de consultar, para no gastar el plan de Netlify
     if (!this.matchEnded || this.shared) this.net.sendState({
       x: Number(this.controller.position.x.toFixed(2)),
       y: Number(this.controller.position.y.toFixed(2)),
@@ -1148,7 +1430,9 @@ export class GameEngine {
       parachuting: airDropping,
       crouching: this.controller.isCrouching || this.controller.isProne,
       moving: this.controller.isMoving,
-      hp: this.returnUI.waiting ? 1 : Math.round(this.vitals.hp), // con 0 la sala lo daría por fuera
+      down: this.rescue.down,
+      // Con 0 la sala lo daría por fuera; 1 es "fuera de juego por ahora"
+      hp: this.returnUI.waiting || this.rescue.down ? 1 : this.vitals.hp > 0 ? Math.max(2, Math.round(this.vitals.hp)) : 0,
       score: this.kills,
       arm: this.vitals.shield > 0 ? this.vitals.armorLevel : 0,
       w: this.getActiveWeaponSlot().def.id,
@@ -1164,8 +1448,10 @@ export class GameEngine {
       }
     }
     this.updateRemoteRigs(dt);
+    this.updateTeam(dt);
+    this.updateSteps(dt, airDropping || veh !== null || this.controller.droneMode);
 
-    this.botManager.layoutTags(this.camera);
+    this.botManager.layoutTags(this.camera, this.teamHud.placed);
     this.updateDizzy(dt);
     this.combatHud.update(
       dt,
@@ -1187,8 +1473,9 @@ export class GameEngine {
     const fog = this.scene.fog as THREE.Fog;
     if (fog) {
       const far = this.controller.isInPlane || this.camera.fov < 30; // con la mira se ve más lejos
-      const targetNear = far ? 65 : 36;
-      const targetFar = far ? 230 : 125;
+      const haunted = this.wasOutside && this.zombies?.active; // con los Hacheros baja la neblina
+      const targetNear = haunted ? 8 : far ? 65 : 36;
+      const targetFar = haunted ? 58 : far ? 230 : 125;
       fog.near = THREE.MathUtils.damp(fog.near, targetNear, 6, dt);
       fog.far = THREE.MathUtils.damp(fog.far, targetFar, 6, dt);
     }
@@ -1218,6 +1505,21 @@ export class GameEngine {
       this.camera.position.set(p.x + Math.sin(this.controller.yaw) * 5, p.y + 3 + this.returnUI.elapsed * 2.4, p.z + Math.cos(this.controller.yaw) * 5);
       this.camera.lookAt(p);
     }
+    if (this.out) {
+      // Detrás de un compañero que siga en pie; el pulgar gira la vista
+      const mate = [...this.mates()].find(([, rp]) => rp.hp > 0)?.[0];
+      const p = this.vTmp.copy(this.remoteRigs.get(mate ?? '')?.root.position ?? this.controller.position);
+      const { yaw } = this.controller;
+      this.camera.position.set(p.x + Math.sin(yaw) * 5, p.y + 3.4, p.z + Math.cos(yaw) * 5);
+      this.camera.lookAt(p.x, p.y + 1.4, p.z);
+    }
+    this.crowds = this.dropView.update(
+      this.controller.isAirDropping() && !this.matchEnded,
+      this.net.versus
+        ? [...this.remoteRigs].filter(([id]) => this.foeId(id)).map(([, rig]) => rig.root.position)
+        : this.botManager.fallingRivals(),
+      this.camera,
+    );
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -1228,7 +1530,6 @@ export class GameEngine {
     aliveTotal: number,
   ): void {
     if (!this.controller || !this.settings) return;
-    const remotes = this.net.getRemotePlayers();
     this.hud.update(
       this.hudElapsed,
       this.vitals,
@@ -1246,8 +1547,8 @@ export class GameEngine {
       this.settings.appearance.name,
       this.kills,
       aliveTotal,
-      this.botManager.getAliveAllies(),
-      remotes,
+      this.net.versus ? [] : this.botManager.getAliveAllies(),
+      this.mates(),
       this.fpsSmoothed,
     );
 
@@ -1260,8 +1561,10 @@ export class GameEngine {
       this.missionZone.getTargets(),
       this.lootSystem.getActiveItems(),
       this.botManager.getRadarBots(),
-      remotes,
+      this.onRadar(),
       this.planeActive ? { x: this.planePos.x, z: this.planePos.z } : null,
+      this.crowds,
+      this.myColor,
     );
   }
 
@@ -1271,23 +1574,171 @@ export class GameEngine {
     this.hud.triggerDamageFlash();
     if (from) this.combatHud.hurtFrom(from.x, from.z);
     this.controller?.addShake(Math.min(0.5, dmg / 60));
+    this.controls.buzz(dmg > 25 ? 55 : 28);
     const absorbed = Math.min(this.vitals.shield, dmg * ARMOR[this.vitals.armorLevel].absorb);
     this.vitals.shield -= absorbed;
     this.vitals.hp -= dmg - absorbed;
     if (absorbed > 0 && this.vitals.shield <= 0) this.hud.showToast('¡Se rompió tu chaleco! Busca otro', 1.8);
     if (this.vitals.hp <= 0) {
       this.vitals.hp = 0;
-      if (this.returnUI.left > 0) this.startReturn();
-      else this.endMatch(false);
+      if (!this.someoneStanding()) return this.giveUp();
+      this.letGo();
+      this.rescue.fall();
     }
   }
 
-  private startReturn(): void {
+  private async loadZombies(): Promise<void> {
+    if (this.zombies) return;
+    try {
+      const { Zombies } = await import('./Zombies');
+      if (this.zombies) return;
+      this.rockets.hits = (from, to) => (this.zombies!.hitBy(from, to, 0.5, this.vTmp) < 0 ? Infinity : this.vTmp.distanceTo(from));
+      this.zombies = new Zombies(this.scene, {
+        hurt: (dmg, from) => {
+          if (!this.canBeHurt()) return;
+          this.controller!.grabbed = 0.7;
+          this.applyDamageToPlayer(dmg, this.vFrom.set(from.x, from.y + 1.4, from.z));
+        },
+        sound: (kind, at) => soundFX.zombie(kind, at),
+        smoke: (at) => {
+          for (let i = 0; i < 14; i++) this.impactFX.slime(at.x, at.y + 0.1 + i * 0.1, at.z);
+        },
+        chased: () => this.hud.showToast('¡HACHEROS! Corre al área segura', 2.4),
+        hitRemote: (to, i, d) => this.net.sendMatch({ type: 'zhit', to, i, d }),
+      });
+    } catch {
+      // Sin señal: se juega sin ellos
+    }
+  }
+
+  private updateZombies(dt: number, inVehicle: boolean): void {
+    const zs = this.zombies;
+    if (!zs) return;
+    if (!this.zombieBox.checked) return zs.clear();
+    const p = this.prey;
+    const at = this.controller!.position;
+    if (dt > 0) {
+      p.vx = (at.x - p.pos.x) / dt;
+      p.vz = (at.z - p.pos.z) / dt;
+    }
+    p.pos.copy(at);
+    p.safe = !this.canBeHurt();
+    p.driving = inVehicle ? Math.hypot(p.vx, p.vz) : 0;
+    zs.fury = { facil: 0.6, dificil: 1, leyenda: 1.3 }[this.settings!.difficulty ?? 'dificil'];
+    zs.update(dt, p, this.missionZone.safeZone, this.shared, this.mapData.colliders, this.mapData.surfaces);
+    if (!this.shared) return;
+    this.zombieSendIn -= dt;
+    if (this.zombieSendIn > 0) return;
+    this.zombieSendIn = 0.16;
+    if (zs.active || this.zombieTold) this.net.sendMatch({ type: 'zomb', z: zs.snapshot() });
+    this.zombieTold = zs.active;
+    zs.keepOwners(this.net.getRemotePlayers());
+  }
+
+  /** Dónde cae cada rival. En una sala la semilla es la misma para todos y no cambia durante la partida */
+  private dropRivals(seed: number): void {
+    if (seed === this.dropSeed) return;
+    this.dropSeed = seed;
+    const C = this.mapData.colliders;
+    this.botManager.placeRivals(rivalDrops(seed, 8, (x, z) => !blockedBy(x, z, 0, 0.6, C)));
+  }
+
+  /** Solo la primera vez en este aparato, y se descarga solo entonces */
+  private async startPractice(): Promise<void> {
+    const key = 'suburb_city_practica';
+    try {
+      if (localStorage.getItem(key)) return;
+      const { Practice } = await import('../ui/Practice');
+      if (!this.running || this.matchEnded || this.practice || this.net.versus) return;
+      this.practice = new Practice(() => document.body.classList.contains('touch'), () => {
+        this.practice = null;
+        localStorage.setItem(key, '1');
+      });
+    } catch {
+      // Sin almacenamiento o sin señal: se juega sin práctica
+    }
+  }
+
+  /** ¿Queda un compañero, jugador o aliado, que pueda venir a levantarte? */
+  private someoneStanding(): boolean {
+    if (this.settings!.mode !== 'squad') return false;
+    for (const rp of this.mates().values()) if (rp.hp > 1) return true;
+    return this.botManager.getAliveAllies().length > 0;
+  }
+
+  /** Nadie te levantó, o no quisiste esperar: vuelves por el cable si te quedan regresos */
+  private giveUp(): void {
+    this.rescue.down = false;
+    if (this.returnUI.left <= 0) {
+      if (!this.net.versus) return this.endMatch(false);
+      // Solo el servidor sabe si a tu bando le queda alguien: él avisa el final
+      this.letGo();
+      this.controls.setEnabled(false);
+      this.out = true;
+      this.vitals.hp = 0;
+      this.localRig!.root.visible = false;
+      return this.returnUI.watch();
+    }
+    this.letGo();
+    this.controls.setEnabled(false);
+    this.returnUI.start();
+  }
+
+  private letGo(): void {
     if (this.vehicleSystem.current) this.leaveVehicle();
     if (this.controller!.droneMode) this.controller!.toggleDrone();
     this.dropScope();
-    this.controls.setEnabled(false);
-    this.returnUI.start();
+  }
+
+  /** Heridos, quién levanta a quién y avisos de los compañeros */
+  private updateTeam(dt: number): void {
+    const { rescue, teamHud } = this;
+    const me = this.controller!.position;
+    const remotes = this.mates();
+    let helper = '';
+    let patient = '';
+    for (const [id, rig] of this.remoteRigs) {
+      const rp = remotes.get(id);
+      if (!rp || (this.net.versus && rp.hp <= 0)) continue;
+      const p = rig.root.position;
+      if (rp.down) {
+        if (this.canHelp() && closeEnough(me, p)) patient = id;
+        else teamHud.mark(id, rp, p, this.camera);
+      } else {
+        teamHud.mark(id, rp, p, this.camera);
+        if (rp.hp > 1 && !rp.parachuting && closeEnough(me, p)) helper = rp.name;
+      }
+    }
+    if (rescue.down) {
+      this.vitals.hp = 0; // la zona no baja de 5: herido sigue en 0
+      helper ||= this.botManager.getAliveAllies().find((b) => closeEnough(me, b.pos))?.name ?? '';
+      const end = rescue.update(dt, helper !== '');
+      if (end === 'up') {
+        this.vitals.hp = RESCUED_HP;
+        this.landingGraceTimer = 2.5;
+        soundFX.playMedkit();
+        this.hud.showToast(`¡${helper} te levantó!`, 2.2);
+      } else if (end === 'out' || !this.someoneStanding()) this.giveUp();
+    }
+    const done = remotes.get(rescue.help(dt, patient));
+    if (done && !done.down && done.hp > 1) {
+      soundFX.playMedkit();
+      this.hud.showToast(`¡Levantaste a ${done.name}!`, 2.2);
+    }
+    teamHud.update(this.shared && remotes.size > 0 && !this.matchEnded, rescue, helper, remotes.get(patient)?.name ?? '', this.returnUI.left);
+  }
+
+  private canHelp(): boolean {
+    return !this.rescue.down && this.vitals.hp > 0 && !this.controller!.isAirDropping() && !this.vehicleSystem.current;
+  }
+
+  /** A quién va a levantar el aliado más cercano */
+  private rescueSpot(): THREE.Vector3 | null {
+    if (this.rescue.down) return this.controller!.position;
+    if (this.shared) {
+      for (const [id, rp] of this.net.getRemotePlayers()) if (rp.down) return this.remoteRigs.get(id)?.root.position ?? null;
+    }
+    return null;
   }
 
   /** Vuelve con lo básico desde la torre de la zona A, ya colgado del cable hacia la cuadra */
@@ -1305,9 +1756,11 @@ export class GameEngine {
     this.landingGraceTimer = 4;
   }
 
-  private endMatch(victory: boolean): void {
+  private endMatch(victory: boolean, title = ''): void {
     if (this.matchEnded || !this.settings) return;
     this.matchEnded = true;
+    if (this.out || this.returnUI.waiting) this.returnUI.reset();
+    this.rescue.down = false;
     this.controls.setEnabled(false);
     if (victory) soundFX.playBooyah();
     const avgFps = this.fpsSamples > 0 ? this.fpsAccum / this.fpsSamples : this.fpsSmoothed;
@@ -1324,6 +1777,7 @@ export class GameEngine {
       this.glooUsedCount,
       this.droveVehicleInMatch,
       durationSec,
+      title,
     );
   }
 
@@ -1344,9 +1798,22 @@ export class GameEngine {
 
   private updateRemoteRigs(dt: number): void {
     const remotes = this.net.getRemotePlayers();
+    const { versus } = this.net;
+    const { foes } = this.botManager;
+    foes.length = 0;
+    for (const [, rig] of this.standingFoes()) foes.push(rig.root.position);
     for (const [id, rp] of remotes.entries()) {
       const rig = this.remoteRigs.get(id);
       if (!rig) continue;
+      if (versus) rig.root.visible = rp.hp > 0;
+      const { boxes, tag } = rig.root.userData;
+      if (boxes) {
+        const low = rp.crouching ? 1 : 0;
+        boxes[0].position.y = 0.75 - 0.18 * low;
+        boxes[1].position.y = 1.56 - 0.3 * low;
+        const max = this.camera.fov < 30 ? 0 : this.difficulty.enemyTags;
+        tag.visible = rig.root.position.distanceToSquared(this.camera.position) < max * max;
+      }
       rig.root.position.x += (rp.x - rig.root.position.x) * Math.min(1, dt * 10);
       rig.root.position.y += (rp.y - rig.root.position.y) * Math.min(1, dt * 10);
       rig.root.position.z += (rp.z - rig.root.position.z) * Math.min(1, dt * 10);
@@ -1364,7 +1831,7 @@ export class GameEngine {
         speed: rp.moving && !seated ? 5.2 : 0,
         grounded: !rp.parachuting,
         crouching: rp.crouching || Boolean(seated),
-        prone: false,
+        prone: Boolean(rp.down) || (versus && rp.hp <= 1),
         freefall: false,
         parachuting: rp.parachuting,
         aiming: false,
@@ -1396,10 +1863,15 @@ export class GameEngine {
 
   private handleReload(): void {
     const slot = this.getActiveWeaponSlot();
-    if (this.reloadLeft > 0 || slot.magAmmo >= slot.def.magSize || this.inv.reserveAmmo <= 0) return;
+    if (slot.spare === 0 && slot.magAmmo === 0) {
+      this.selectWeaponSlot(this.inv.activeSlot === 0 ? 1 : 0);
+      this.hud.showToast('Sin cohetes: cambias de arma', 1.6);
+      return;
+    }
+    if (this.reloadLeft > 0 || slot.magAmmo >= slot.def.magSize || (slot.spare ?? this.inv.reserveAmmo) <= 0) return;
     this.reloadLeft = slot.def.reloadTime;
     this.localRig?.weaponModel?.startReload(slot.def.reloadTime);
-    this.weaponSounds.reload(slot.def.id);
+    soundFX.reload(false);
   }
 
   /** Las balas entran al terminar: recargar en mal momento tiene su riesgo */
@@ -1409,10 +1881,11 @@ export class GameEngine {
     this.reloadLeft -= dt;
     if (interrupted) this.reloadLeft = 0;
     else if (this.reloadLeft <= 0) {
-      const take = Math.min(slot.def.magSize - slot.magAmmo, this.inv.reserveAmmo);
+      const take = Math.min(slot.def.magSize - slot.magAmmo, slot.spare ?? this.inv.reserveAmmo);
       slot.magAmmo += take;
-      this.inv.reserveAmmo -= take;
-      this.weaponSounds.reload(slot.def.id);
+      if (slot.spare !== undefined) slot.spare -= take;
+      else this.inv.reserveAmmo -= take;
+      soundFX.reload(true);
     }
     this.combatHud.setReload(this.reloadLeft > 0 ? 1 - this.reloadLeft / slot.def.reloadTime : -1);
   }
@@ -1459,17 +1932,20 @@ export class GameEngine {
       const near = this.startRayAtPlayer(scoped);
       const { origin, direction } = this.raycaster.ray;
       const wall = rayWorld(origin, direction, 170, this.mapData.colliders);
-      const hit = this.raycaster.intersectObjects(this.botManager.getEnemyHitObjects(), false)[0];
-      const seen = hit !== undefined && hit.distance < wall && !this.throwables.isSmokeBetween(origin, hit.point);
-      const reach = seen ? hit.distance : wall;
+      const hit = this.raycaster.intersectObjects(this.hitTargets(), false)[0];
+      this.vTo.copy(origin).addScaledVector(direction, wall);
+      const undead = this.zombies && this.zombies.hitBy(origin, this.vTo, 0, this.vTmp) >= 0 ? this.vTmp.distanceTo(origin) : Infinity;
+      const at = Math.min(undead, hit?.distance ?? Infinity);
+      const seen = at < wall && (at === undead || !this.throwables.isSmokeBetween(origin, hit!.point));
+      const reach = seen ? at : wall;
       this.gunPoint(scoped, this.vGun);
       this.vTo.copy(origin).addScaledVector(direction, reach).sub(this.vGun);
       const len = this.vTo.length();
       this.vTo.multiplyScalar(Math.max(0, len - 0.8) / Math.max(0.01, len)).add(this.vGun);
       const blocked = len > 1 && lineBlocked(this.vGun, this.vTo, this.mapData.colliders);
       this.combatHud.setBlocked(blocked);
-      this.combatHud.setOnEnemy(seen && !blocked && hit.distance < def.range);
-      this.aimDistance = seen ? hit.distance : wall < 170 ? wall : null;
+      this.combatHud.setOnEnemy(seen && !blocked && at < def.range);
+      this.aimDistance = seen ? at : wall < 170 ? wall : null;
       this.controller!.aimDistance = near + reach;
     }
     this.combatHud.setScope(zoom, this.aimDistance, 1 - Math.max(0, this.fireCooldown) / def.fireRate);
@@ -1518,6 +1994,7 @@ export class GameEngine {
     x: number, y: number, z: number, radius: number, max: number, edge: number, label: string, code: string, cover: boolean,
   ): void {
     this.vBurstPos.set(x, y + 0.35, z);
+    this.zombies?.blast(this.vBurstPos, radius, max * 1.2);
     for (const bot of this.botManager.getAliveBots()) {
       if (bot.isAlly) continue;
       this.vEnd.set(bot.pos.x, bot.pos.y + 0.95, bot.pos.z);
@@ -1532,17 +2009,31 @@ export class GameEngine {
         this.onBotDown(bot, false, label, this.settings!.appearance.name, true);
       }
     }
+    for (const [id, rig] of this.standingFoes()) {
+      this.vEnd.copy(rig.root.position);
+      this.vEnd.y += 0.95;
+      const d = this.vEnd.distanceTo(this.vBurstPos);
+      if (d > radius || (cover && lineBlocked(this.vBurstPos, this.vEnd, this.mapData.colliders))) continue;
+      const dmg = Math.round(max * (edge + (1 - edge) * (1 - d / radius)));
+      this.net.sendMatch({ type: 'vs_hit', to: id, dmg, w: code });
+      this.vEnd.y += 0.4;
+      this.showHit(dmg, false, false);
+    }
   }
 
   /** Lo que se ve y se oye al acertarle a un rival; `vEnd` es el punto del impacto */
   private landHit(bot: BotEntity, index: number, dmg: number, head: boolean): void {
+    this.showHit(dmg, head, bot.armor > (head ? 1 : 0));
+    this.botManager.alert(index, this.controller!.position);
+  }
+
+  private showHit(dmg: number, head: boolean, armored: boolean): void {
     this.damageDealt += dmg;
-    this.weaponSounds.hit(head);
+    soundFX.hit(head);
     this.combatHud.hit();
     this.hud.triggerHitmarker(head);
     this.projectDamageNumber(this.vEnd, dmg, head);
-    this.impactFX.impact(this.vEnd, bot.armor > (head ? 1 : 0) ? 'gloo' : 'player');
-    this.botManager.alert(index, this.controller!.position);
+    this.impactFX.impact(this.vEnd, armored ? 'gloo' : 'player');
   }
 
   /** Pasa a la siguiente bomba que tengas (tecla X) */
@@ -1564,6 +2055,9 @@ export class GameEngine {
     if (next) this.inv.activeThrowable = next;
   }
 
+  private readonly rocketTrail = (p: THREE.Vector3): void => this.combatFX.rocketTrail(p);
+  private readonly wreckSmoke = (p: THREE.Vector3): void => this.combatFX.wreckSmoke(p);
+
   private readonly onThrowEvent = (ev: ThrowEvent): void => {
     this.vBurstPos.set(ev.x, ev.y, ev.z);
     this.impactFX.burst(this.vBurstPos, ev.kind);
@@ -1571,14 +2065,13 @@ export class GameEngine {
     this.combatFX.blast(ev.x, ev.y, ev.z, ev.kind, ev.radius, floorY);
     const me = this.controller!;
     const mine = !ev.remote && ev.ownerId !== RIVAL_OWNER;
-    const loud = this.loudness(this.vBurstPos);
 
     if (ev.kind === 'humo') {
-      soundFX.playSmoke();
+      soundFX.playSmoke(this.vBurstPos);
       return;
     }
     if (ev.kind === 'cegadora') {
-      this.weaponSounds.blast('cegadora', loud);
+      soundFX.blast('cegadora', this.vBurstPos);
       this.blindPlayer(ev);
       if (!mine) return;
       const n = this.botManager.blindAround(ev.x, ev.y, ev.z, ev.radius, this.mapData.colliders, 4);
@@ -1586,7 +2079,7 @@ export class GameEngine {
       return;
     }
     if (ev.kind === 'granada') {
-      this.weaponSounds.blast('granada', Math.min(1, loud * 1.5));
+      soundFX.blast('granada', this.vBurstPos);
       const near = me.position.distanceTo(this.vBurstPos);
       if (!me.isAirDropping()) me.addShake(Math.max(0, 1 - near / 26));
       this.botManager.hear(this.vBurstPos, 40);
@@ -1600,7 +2093,7 @@ export class GameEngine {
           this.applyDamageToPlayer(ev.maxDamage * (mine ? 0.45 : 0.7) * (1 - (near / ev.radius) * 0.75), this.vFrom);
         }
       }
-    } else soundFX.playSplash(ev.kind === 'pintura');
+    } else soundFX.playSplash(this.vBurstPos);
 
     if (!mine) return;
     this.damageArea(ev.x, ev.y, ev.z, ev.radius, ev.maxDamage, ev.kind === 'globo' ? 0.65 : 0.3, THROWABLES[ev.kind].name, ev.kind, true);
@@ -1627,7 +2120,7 @@ export class GameEngine {
     const slot = this.getActiveWeaponSlot();
     if (slot.magAmmo <= 0) {
       this.fireCooldown = 0.45;
-      this.weaponSounds.empty();
+      soundFX.empty();
       this.handleReload();
       return;
     }
@@ -1644,8 +2137,7 @@ export class GameEngine {
     this.stance.airborne = this.controller!.isAirborne;
     this.weaponHandling.onShot(this.stance);
     this.localRig?.weaponModel?.onShot();
-    this.weaponSounds.shot(w.id, 0.9);
-    this.botManager.hear(this.controller!.position, w.category === 'SR' ? 70 : 45);
+    soundFX.shot(w.id);
     this.controller!.addShake(w.category === 'SR' ? 0.5 : w.category === 'SG' ? 0.42 : 0.12);
     const scoped = this.camera.fov < 30;
 
@@ -1673,13 +2165,18 @@ export class GameEngine {
       this.impactFX.casing(this.vMuzzle, this.vRight.x, this.vRight.z, w.category === 'SR' || w.category === 'SG');
     }
 
-    const botTargets = this.botManager.getEnemyHitObjects();
+    if (w.id === 'rompelatas') {
+      this.fireRocket(w, scoped);
+      return;
+    }
+
+    const botTargets = this.hitTargets();
     const missionTargets = this.missionZone.getHitMeshes();
     const glooTargets = this.glooSystem.getHitObjects();
 
     const effectiveSpread = this.weaponHandling.getSpread(this.stance);
     this.gunPoint(scoped, this.vGun);
-    const sharedHits = new Map<number, { dmg: number; head: boolean }>();
+    const sharedHits = new Map<number | string, { dmg: number; head: boolean }>();
     this.vLastEnd.copy(this.vStart);
 
     for (let p = 0; p < w.pellets; p++) {
@@ -1697,7 +2194,8 @@ export class GameEngine {
       const ray = this.raycaster.ray;
       let bestDist = w.range;
       this.vEnd.copy(ray.origin).addScaledVector(ray.direction, w.range);
-      let hitKind: 'none' | 'world' | 'gloo' | 'mission' | 'bot' = 'none';
+      let hitKind: 'none' | 'world' | 'gloo' | 'mission' | 'bot' | 'zombie' = 'none';
+      let zombie = -1;
       let bestObj: THREE.Object3D | null = null;
 
       const worldDist = rayWorld(ray.origin, ray.direction, w.range, this.mapData.colliders);
@@ -1725,6 +2223,15 @@ export class GameEngine {
         bestObj = botHits[0].object;
       }
 
+      if (this.zombies) {
+        this.vTo.copy(ray.origin).addScaledVector(ray.direction, bestDist);
+        zombie = this.zombies.hitBy(ray.origin, this.vTo, 0, this.vTmp);
+        if (zombie >= 0) {
+          this.vEnd.copy(this.vTmp);
+          hitKind = 'zombie';
+        }
+      }
+
       // La mira elige el punto; la bala viaja desde el arma y se queda en lo primero que encuentre
       this.vTo.copy(this.vEnd).sub(this.vGun);
       const travel = this.vTo.length();
@@ -1746,17 +2253,23 @@ export class GameEngine {
       this.vLastEnd.copy(this.vEnd);
 
       if (hitKind === 'bot' && bestObj) {
+        const foe = bestObj.userData?.foe as string | undefined;
         const botId = bestObj.userData?.botId as string;
         const isHead = Boolean(bestObj.userData?.isHead);
         const index = this.botManager.indexOf(botId);
         // Lejos del alcance ideal del arma, la bala pierde hasta la mitad de su fuerza
         const fall = 1 - 0.5 * THREE.MathUtils.clamp((bestDist - w.falloff) / Math.max(1, w.range - w.falloff), 0, 1);
-        const dmg = this.botManager.mitigate(index, (isHead ? w.headshotDamage : w.damage) * fall, isHead);
+        const raw = (isHead ? w.headshotDamage : w.damage) * fall;
+        const dmg = foe ? Math.round(raw) : this.botManager.mitigate(index, raw, isHead);
         if (this.shared) {
-          const h = sharedHits.get(index) ?? { dmg: 0, head: false };
+          const h = sharedHits.get(foe ?? index) ?? { dmg: 0, head: false };
           h.dmg += dmg;
           h.head = h.head || isHead;
-          sharedHits.set(index, h);
+          sharedHits.set(foe ?? index, h);
+        }
+        if (foe) {
+          this.showHit(dmg, isHead, (this.net.getRemotePlayers().get(foe)?.arm ?? 0) > 0);
+          continue;
         }
         const res = this.shared
           ? { bot: this.botManager.getBot(index)!, eliminated: false }
@@ -1767,6 +2280,14 @@ export class GameEngine {
             this.onBotDown(res.bot, isHead, w.name, this.settings!.appearance.name, true);
           }
         }
+      } else if (hitKind === 'zombie') {
+        const head = this.zombies!.isHead(zombie, this.vEnd);
+        const dmg = Math.round(head ? w.headshotDamage : w.damage);
+        soundFX.hit(head);
+        this.hud.triggerHitmarker(head);
+        this.projectDamageNumber(this.vEnd, dmg, head);
+        this.impactFX.impact(this.vEnd, 'gloo');
+        this.zombies!.damage(zombie, dmg);
       } else if (hitKind === 'mission' && bestObj) {
         const targetId = bestObj.userData?.missionTargetId as string | undefined;
         if (targetId) {
@@ -1786,16 +2307,34 @@ export class GameEngine {
         this.impactFX.impact(this.vEnd, 'gloo');
       } else if (hitKind === 'world') {
         this.impactFX.impact(this.vEnd, 'world');
-        this.combatFX.bulletMark(this.vEnd, this.mapData.colliders, w.category === 'SR');
+        const tag = this.combatFX.bulletMark(this.vEnd, this.mapData.colliders, w.category === 'SR');
+        if (p === 0) this.impactSound(tag, this.vEnd);
       }
     }
 
+    if (!this.shared || this.isHost) this.botManager.incoming(this.controller!.position, this.vLastEnd, w.category === 'SR' ? 70 : 45);
     if (this.shared) {
       this.net.sendMatch({ type: 'shot', f: this.pack(this.vStart), t: this.pack(this.vLastEnd), w: w.id });
       for (const [i, h] of sharedHits) {
-        this.net.sendMatch({ type: 'hit', i, dmg: h.dmg, head: h.head, w: w.id });
+        const hit = { dmg: h.dmg, head: h.head, w: w.id };
+        this.net.sendMatch(typeof i === 'string' ? { type: 'vs_hit', to: i, ...hit } : { type: 'hit', i, ...hit });
       }
     }
+  }
+
+  /** El cohete va del arma a lo que marca la cruz, y el tubo se recarga solo */
+  private fireRocket(w: WeaponDef, scoped: boolean): void {
+    this.raycaster.setFromCamera(this.vNdc.set(0, 0), this.camera);
+    this.startRayAtPlayer(scoped);
+    const { origin, direction } = this.raycaster.ray;
+    this.vEnd.copy(origin).addScaledVector(direction, Math.min(w.range, rayWorld(origin, direction, w.range, this.mapData.colliders)));
+    if (this.vehicleSystem.hitBy(origin, this.vEnd, 1.2, this.friendly, this.vRocket) >= 0) this.vEnd.copy(this.vRocket);
+    // Pegado a una pared la boca del tubo la atraviesa: entonces sale desde el hombro
+    this.gunPoint(scoped, this.vGun);
+    if (lineBlocked(this.vGun, this.vStart, this.mapData.colliders)) this.vStart.copy(this.vGun);
+    this.rockets.launch(this.vStart, this.vEnd, w.range, true, this.mapData.colliders);
+    if (this.shared) this.net.sendMatch({ type: 'shot', f: this.pack(this.vStart), t: this.pack(this.vEnd), w: w.id });
+    this.handleReload();
   }
 
   private projectDamageNumber(worldPos: THREE.Vector3, amount: number, headshot: boolean): void {

@@ -1,5 +1,7 @@
 // Reglas para que el online sea apto para niños. Sirve igual en WebSocket y en Netlify Functions.
 const JERSEYS = ['celeste10', 'rojinegro', 'azulgrana', 'blanca', 'marino', 'amarillo_negro', 'mostaza_rayas', 'tactico', 'vino', 'fucsia', 'lila'];
+/** Los mismos de TEAM_COLORS en src/config/constants.ts */
+export const COLORS = ['#facc15', '#38bdf8', '#f472b6', '#fb923c', '#a855f7', '#f8fafc', '#3b6cff', '#b08968'];
 const HAIRS = ['fade', 'taper', 'curly', 'blonde', 'bangs', 'cap', 'long_wavy', 'ponytail', 'pigtails'];
 const BLOCKED = ['puta', 'puto', 'verga', 'mierda', 'marica', 'maricon', 'pendej', 'cabron', 'culo', 'pene', 'vagina', 'sexo', 'porno', 'nazi', 'fuck', 'shit', 'bitch', 'dick', 'concha', 'chucha', 'hijueput', 'malpari'];
 
@@ -24,6 +26,12 @@ export function safeName(raw) {
 export function safeAppearance(a) {
   return {
     name: safeName(a?.name),
+    outfit: oneOf(a?.outfit, ['militar', 'malandro'], 'militar'),
+    tone: Math.round(num(a?.tone, 0, 3)),
+    color: oneOf(a?.color, COLORS, COLORS[0]),
+    face: oneOf(a?.face, ['sonrisa', 'serio', 'estrella', 'guino'], 'serio'),
+    hairColor: hex(a?.hairColor, '#18181b'),
+    // Ropa de la versión anterior: la web publicada la sigue pidiendo mientras se cambia
     jersey: oneOf(a?.jersey, JERSEYS, 'azulgrana'),
     hair: oneOf(a?.hair, HAIRS, 'fade'),
     build: oneOf(a?.build, ['compact', 'normal', 'tall'], 'normal'),

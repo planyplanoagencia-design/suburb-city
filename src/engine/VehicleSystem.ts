@@ -25,23 +25,43 @@ export interface DrivableVehicle {
   co: string;
   /** El dueño va atrás y maneja un aliado */
   back: boolean;
+  /** Lo llevan dos rivales: nadie más puede subir */
+  rival: boolean;
   netPos: THREE.Vector3;
   netRot: number;
+  /** Segundos que le quedan destruido; 0 = entero */
+  wreck: number;
 }
 
+/** Lo que tarda un vehículo destruido en volver, entero, a su sitio */
+export const WRECK_SECS = 40;
+const BURNT = new THREE.MeshLambertMaterial({ color: 0x24262b });
+
 /** Vuelta a la manzana que da el aliado cuando maneja él */
-const LOOP = [[-30, -36], [30, -36], [30, 36], [-30, 36]] as const;
+// La tercera esquina se dobla por dentro, en dos puntos: en medio de ese cruce está el monigote
+const LOOP = [[-30, -36], [30, -36], [26.6, 31], [19, 35.6], [-30, 36]] as const;
+
+/** Estado de quien maneja solo */
+export interface Pilot {
+  leg: number;
+  stuck: number;
+  reverse: number;
+}
+
+const HANDS_OFF = { moveX: 0, moveZ: 0, aimHeld: false } as InputState;
 
 export class VehicleSystem {
   public readonly group = new THREE.Group();
   private vehicles: DrivableVehicle[] = [];
+  private homes: Array<{ x: number; z: number; rotY: number }> = [];
   private activeVehicle: DrivableVehicle | null = null;
   /** Vehículo de otro jugador en el que voy de copiloto */
   public ridden: DrivableVehicle | null = null;
-  private leg = 0;
-  private stuck = 0;
-  private reverse = 0;
+  private readonly ally: Pilot = { leg: 0, stuck: 0, reverse: 0 };
   private readonly vCamTarget = new THREE.Vector3();
+  private readonly vCenter = new THREE.Vector3();
+  private readonly vSeg = new THREE.Vector3();
+  private readonly vHit = new THREE.Vector3();
 
   public spawnAll(spawns: Array<{ x: number; z: number; rotY: number; kind: VehicleKind }>): void {
     this.clear();
@@ -76,9 +96,12 @@ export class VehicleSystem {
         driver: '',
         co: '',
         back: false,
+        rival: false,
         netPos: new THREE.Vector3(sp.x, 0, sp.z),
         netRot: sp.rotY,
+        wreck: 0,
       });
+      this.homes.push({ x: sp.x, z: sp.z, rotY: sp.rotY });
     });
   }
 
@@ -88,6 +111,7 @@ export class VehicleSystem {
       this.group.remove(this.group.children[0]);
     }
     this.vehicles = [];
+    this.homes = [];
     this.activeVehicle = null;
     this.ridden = null;
   }
@@ -106,11 +130,11 @@ export class VehicleSystem {
     return this.activeVehicle;
   }
 
-  public getNearestVehicle(x: number, z: number, maxDist = 4.4): DrivableVehicle | null {
+  public getNearestVehicle(x: number, z: number, skip: (driver: string) => boolean, maxDist = 4.4): DrivableVehicle | null {
     let best: DrivableVehicle | null = null;
     let bestD = maxDist * maxDist;
     for (const v of this.vehicles) {
-      if (v.driver && v.co) continue; // sin puesto libre
+      if (v.wreck > 0 || v.rival || (v.driver && (v.co || skip(v.driver)))) continue; // sin puesto libre
       const dx = v.pos.x - x;
       const dz = v.pos.z - z;
       const d = dx * dx + dz * dz;
@@ -177,13 +201,84 @@ export class VehicleSystem {
 
   public setRemote(index: number, x: number, y: number, z: number, rot: number, driver: string, co = '', back = false): void {
     const v = this.vehicles[index];
-    if (!v) return;
+    if (!v || v.wreck > 0) return;
     v.co = co;
     if (v === this.activeVehicle) return;
     v.back = back;
     v.driver = driver;
+    v.rival = driver === 'rival';
     v.netPos.set(x, y, z);
     v.netRot = rot;
+  }
+
+  /** Queda quemado y vacío; quien iba a bordo ya tuvo que bajarse */
+  public setWreck(index: number, secs: number): void {
+    const v = this.vehicles[index];
+    if (!v || secs <= 0) return;
+    v.wreck = secs;
+    v.speed = 0;
+    v.driver = v.co = '';
+    v.back = false;
+    v.netPos.copy(v.pos);
+    v.netRot = v.rotY;
+    v.mesh.position.copy(v.pos);
+    v.mesh.rotation.y = v.rotY;
+    v.mesh.scale.y = 0.72;
+    v.mesh.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m.userData.whole) return;
+      m.userData.whole = m.material;
+      m.material = BURNT;
+    });
+  }
+
+  /** `smoke` se llama a ratos por cada vehículo destruido */
+  public updateWrecks(dt: number, smoke: (p: THREE.Vector3) => void): void {
+    this.vehicles.forEach((v, i) => {
+      if (v.wreck <= 0) return;
+      const before = Math.floor(v.wreck * 5);
+      v.wreck = Math.max(0, v.wreck - dt);
+      if (v.wreck > 0) {
+        if (Math.floor(v.wreck * 5) !== before) smoke(v.pos);
+        return;
+      }
+      const h = this.homes[i];
+      v.pos.set(h.x, 0, h.z);
+      v.netPos.copy(v.pos);
+      v.rotY = v.netRot = h.rotY;
+      v.mesh.position.copy(v.pos);
+      v.mesh.rotation.y = h.rotY;
+      v.mesh.scale.y = 1;
+      v.mesh.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.userData.whole) return;
+        m.material = m.userData.whole;
+        delete m.userData.whole;
+      });
+    });
+  }
+
+  /** Vehículo entero, que no sea de los míos, a menos de `radius` del tramo a-b; -1 si no hay */
+  public hitBy(a: THREE.Vector3, b: THREE.Vector3, radius: number, spare: (v: DrivableVehicle) => boolean, out: THREE.Vector3): number {
+    let best = -1;
+    let bestD = Infinity;
+    this.vehicles.forEach((v, i) => {
+      if (v.wreck > 0 || spare(v)) return;
+      this.vCenter.copy(v.pos);
+      this.vCenter.y += 0.8;
+      this.vSeg.subVectors(b, a);
+      const len2 = this.vSeg.lengthSq();
+      const k = len2 > 0 ? THREE.MathUtils.clamp(this.vHit.subVectors(this.vCenter, a).dot(this.vSeg) / len2, 0, 1) : 0;
+      this.vHit.copy(a).addScaledVector(this.vSeg, k);
+      const reach = radius + (v.kind === 'moto' ? 0 : 0.4);
+      if (this.vHit.distanceToSquared(this.vCenter) > reach * reach) return;
+      const d = this.vHit.distanceToSquared(a);
+      if (d >= bestD) return;
+      bestD = d;
+      best = i;
+      out.copy(this.vHit);
+    });
+    return best;
   }
 
   public drivenBy(id: string): DrivableVehicle | undefined {
@@ -201,7 +296,10 @@ export class VehicleSystem {
   }
 
   public releaseAll(): void {
-    for (const v of this.vehicles) v.driver = v.co = '';
+    for (const v of this.vehicles) {
+      v.driver = v.co = '';
+      v.rival = false;
+    }
   }
 
   public follow(dt: number): void {
@@ -248,14 +346,13 @@ export class VehicleSystem {
   }
 
   /** Cuando maneja, el aliado sigue la calle, frena en las curvas y rodea lo que estorba */
-  public autopilot(dt: number, input: InputState, colliders: BoxCollider[]): void {
-    const v = this.activeVehicle;
+  public autopilot(dt: number, input: InputState, colliders: BoxCollider[], v = this.activeVehicle, me = this.ally): void {
     if (!v) return;
     const slow = input.aimHeld ? 0.55 : 1; // más despacio mientras apuntas
-    let [tx, tz] = LOOP[this.leg];
-    if (Math.hypot(tx - v.pos.x, tz - v.pos.z) < 6) {
-      this.leg = (this.leg + 1) % LOOP.length;
-      [tx, tz] = LOOP[this.leg];
+    let [tx, tz] = LOOP[me.leg];
+    if (Math.hypot(tx - v.pos.x, tz - v.pos.z) < (me.leg === 2 ? 4 : 6)) {
+      me.leg = (me.leg + 1) % LOOP.length;
+      [tx, tz] = LOOP[me.leg];
     }
     const want = Math.atan2(tx - v.pos.x, tz - v.pos.z);
     let best = 0;
@@ -275,22 +372,28 @@ export class VehicleSystem {
     // Si el destino quedó atrás, gira hacia él aunque ninguna salida apunte allí
     const turn = Math.atan2(Math.sin(want - v.rotY), Math.cos(want - v.rotY));
     if (Math.abs(turn) > 1.3 && bestCost < 12) best = Math.sign(turn);
-    this.stuck = Math.abs(v.speed) < 1.2 ? this.stuck + dt : 0;
-    if (this.stuck > 0.9) {
-      this.reverse = 0.9;
-      this.stuck = 0;
+    me.stuck = Math.abs(v.speed) < 1.2 ? me.stuck + dt : 0;
+    if (me.stuck > 0.9) {
+      me.reverse = 0.9;
+      me.stuck = 0;
     }
-    this.reverse = Math.max(0, this.reverse - dt);
+    me.reverse = Math.max(0, me.reverse - dt);
     const top = (Math.abs(best) > 0.4 ? 7 : 12.5) * slow;
     input.moveX = THREE.MathUtils.clamp(-best * 2.2, -1, 1);
-    input.moveZ = this.reverse > 0 ? -1 : v.speed > top ? (v.speed > top + 2 ? -0.6 : 0) : 1;
+    input.moveZ = me.reverse > 0 ? -1 : v.speed > top ? (v.speed > top + 2 ? -0.6 : 0) : 1;
   }
 
   /** El aliado toma el volante: arranca hacia la esquina que le queda de frente */
   public startAutopilot(): void {
     const v = this.activeVehicle!;
     v.back = true;
-    this.stuck = this.reverse = 0;
+    this.ally.stuck = this.ally.reverse = 0;
+    this.ally.leg = this.nearestLeg(v);
+  }
+
+  /** Esquina que le queda de frente, por su misma calle */
+  public nearestLeg(v: DrivableVehicle): number {
+    let leg = 0;
     let best = Infinity;
     LOOP.forEach(([x, z], i) => {
       const d = Math.hypot(x - v.pos.x, z - v.pos.z);
@@ -300,9 +403,27 @@ export class VehicleSystem {
       const sameStreet = Math.min(Math.abs(x - v.pos.x), Math.abs(z - v.pos.z)) < 9;
       if (cost + (sameStreet ? 0 : 200) < best) {
         best = cost + (sameStreet ? 0 : 200);
-        this.leg = i;
+        leg = i;
       }
     });
+    return leg;
+  }
+
+  public driveRival(v: DrivableVehicle, pilot: Pilot, dt: number, colliders: BoxCollider[], surfaces: WalkableSurface[]): void {
+    this.autopilot(dt, HANDS_OFF, colliders, v, pilot);
+    this.updateDriving(dt, HANDS_OFF, colliders, null, surfaces, v);
+    v.netPos.copy(v.pos);
+    v.netRot = v.rotY;
+  }
+
+  public rivalVehicle(): DrivableVehicle | undefined {
+    return this.vehicles.find((v) => v.rival);
+  }
+
+  /** Un vehículo sin nadie, con sitio para dos, sobre una de las calles de la vuelta */
+  public freeFor(ok: (p: THREE.Vector3) => boolean): DrivableVehicle | undefined {
+    const street = (v: DrivableVehicle) => LOOP.some(([x, z]) => Math.min(Math.abs(x - v.pos.x), Math.abs(z - v.pos.z)) < 5) && Math.abs(v.pos.x) < 36;
+    return this.vehicles.find((v) => v !== this.current && !v.driver && !v.rival && v.wreck <= 0 && street(v) && ok(v.pos));
   }
 
   public updateDriving(
@@ -311,9 +432,9 @@ export class VehicleSystem {
     colliders: BoxCollider[],
     camera: THREE.PerspectiveCamera | null,
     surfaces: WalkableSurface[] = [],
+    v = this.activeVehicle,
   ): THREE.Vector3 | null {
-    if (!this.activeVehicle) return null;
-    const v = this.activeVehicle;
+    if (!v) return null;
 
     const accel = v.kind === 'moto' ? 24 : v.kind === 'tricimoto' ? 21 : 18;
     if (Math.abs(input.moveZ) > 0.05) {

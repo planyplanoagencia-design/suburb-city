@@ -21,6 +21,8 @@
       <symbol id="i-dash" viewBox="0 0 24 24"><path d="M13 2L5 13h6l-1 9 9-12h-7z" fill="currentColor" /></symbol>
       <symbol id="i-gloo" viewBox="0 0 24 24"><path d="M3 5h18v15H3zM3 10h18M3 15h18M12 5v5M8 10v5M16 10v5M12 15v5" /></symbol>
       <symbol id="i-lean" viewBox="0 0 24 24"><path d="M15 21v-9L7 4M7 11V4h7" /></symbol>
+      <symbol id="i-heal" viewBox="0 0 24 24"><path d="M3 7h18v13H3zM8 7V4h8v3M12 10v7M8.5 13.5h7" /></symbol>
+      <symbol id="i-guns" viewBox="0 0 24 24"><path d="M2 6h13l1-1.5h6V9h-8l-1 3H9L7.5 9H2zM5 18h14M16 15l3 3-3 3M8 15l-3 3 3 3" /></symbol>
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 9h15l-4-4M20 15H5l4 4" /></symbol>
     </svg>
     <div id="app">
@@ -40,10 +42,15 @@
 
         <nav class="lb-nav">
           <button class="creator-tab-btn" data-tab="face" type="button"><b>🙂</b>Rostro</button>
-          <button class="creator-tab-btn" data-tab="outfit" type="button"><b>👕</b>Ropa</button>
+          <button class="creator-tab-btn" data-tab="outfit" type="button"><b>🎨</b>Colores</button>
           <button class="creator-tab-btn" data-tab="gear" type="button"><b>🎒</b>Mochila</button>
           <button class="creator-tab-btn" data-tab="weapons" type="button"><b>🎯</b>Armas</button>
         </nav>
+
+        <div class="lb-kind" role="group" aria-label="Tu personaje">
+          <button data-outfit="militar" type="button"><b>🪖</b>MILITAR</button>
+          <button data-outfit="malandro" type="button"><b>🧢</b>MALANDRO</button>
+        </div>
 
         <div class="lb-hero">
           <label class="lb-name"><input id="player-name-input" type="text" maxlength="16" placeholder="Tu apodo" autocomplete="off" aria-label="Tu apodo" /><span>✎</span></label>
@@ -99,19 +106,14 @@
             </div>
 
             <div class="creator-tab-pane" data-pane="outfit">
-              <div id="preset-chips-row" class="preset-chips"></div>
               <div class="customizer-grid">
                 <div class="custom-group full-span">
-                  <span>Camiseta del Barrio</span>
-                  <div id="jersey-options" class="swatch-row"></div>
+                  <span>Tu color: así te reconocen tus compañeros</span>
+                  <div id="color-options" class="swatch-row"></div>
                 </div>
-                <div class="custom-group">
-                  <span>Pantalón / Short</span>
-                  <div id="pants-options" class="swatch-row"></div>
-                </div>
-                <div class="custom-group">
-                  <span>Zapatos deportivos</span>
-                  <div id="shoes-options" class="swatch-row"></div>
+                <div class="custom-group full-span">
+                  <span>Tela del traje</span>
+                  <div id="tone-options" class="swatch-row"></div>
                 </div>
               </div>
             </div>
@@ -287,6 +289,8 @@
           <button id="tbtn-dash" class="tbtn" type="button" aria-label="Impulso"><svg><use href="#i-dash" /></svg></button>
           <button id="tbtn-gloo" class="tbtn" type="button" aria-label="Pared Gloo"><svg><use href="#i-gloo" /></svg></button>
           <button id="tbtn-seat" class="tbtn" type="button" aria-label="Cambiar de puesto"><svg><use href="#i-swap" /></svg><small>PUESTO</small></button>
+          <button id="tbtn-heal" class="tbtn" type="button" aria-label="Curarse"><svg><use href="#i-heal" /></svg></button>
+          <button id="tbtn-swap" class="tbtn" type="button" aria-label="Cambiar de arma"><svg><use href="#i-guns" /></svg></button>
           <button id="tbtn-throw" class="tbtn" type="button" aria-label="Lanzar bomba">💣</button>
           <button id="tbtn-bomb-pick" class="tbtn" type="button" aria-label="Cambiar de bomba"><svg><use href="#i-swap" /></svg></button>
         </div>
@@ -307,7 +311,11 @@
         <div class="set-card">
           <h2>AJUSTES</h2>
           <label>Sensibilidad <output></output><input id="sens-look" type="range" min="0.4" max="2.4" step="0.1" value="1" /></label>
-          <label>Sensibilidad al apuntar <output></output><input id="sens-aim" type="range" min="0.4" max="2.4" step="0.1" value="1" /></label>
+          <label>Al apuntar <output></output><input id="sens-aim" type="range" min="0.4" max="2.4" step="0.1" value="1" /></label>
+          <label>Volumen <output></output><input id="vol-all" type="range" min="0" max="1" step="0.1" value="1" /></label>
+          <label>Mira 4× <output></output><input id="sens-4x" type="range" min="0.4" max="2.4" step="0.1" value="1" /></label>
+          <label>Mira 8× <output></output><input id="sens-8x" type="range" min="0.4" max="2.4" step="0.1" value="1" /></label>
+          <label>Volumen de pasos <output></output><input id="vol-steps" type="range" min="0" max="2" step="0.1" value="1" /></label>
           <label>Gráficos (desde la próxima partida)
             <select id="quality-select">
               <option value="low" selected>Ligero (celular básico)</option>
@@ -315,6 +323,8 @@
               <option value="high">Alto (PC o gama alta)</option>
             </select>
           </label>
+          <label class="set-check">Hacheros fuera del área segura <input id="set-zombies" type="checkbox" checked /></label>
+          <label class="set-check">Vibrar <input id="set-vib" type="checkbox" /></label>
           <div class="set-btns">
             <button id="btn-edit-controls" type="button">✥ Acomodar mandos</button>
             <button id="btn-toggle-touch" type="button">Mostrar u ocultar mandos</button>

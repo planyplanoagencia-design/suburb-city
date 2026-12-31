@@ -44,6 +44,8 @@ const AIR_AIM = 0.9;
 
 export class PlayerController {
   public position = new THREE.Vector3(0, 56, 0);
+  /** Segundos que un Hachero lo frena tras alcanzarlo */
+  public grabbed = 0;
   public velocityY = 0;
   public yaw = 0;
   public pitch = 0.28;
@@ -428,7 +430,8 @@ export class PlayerController {
         : this.isSprinting
         ? 9.0
         : 5.6;
-      const maxSpeed = baseSpeed * this.movementFeel.out.speedMultiplier;
+      this.grabbed = Math.max(0, this.grabbed - dt);
+      const maxSpeed = baseSpeed * this.movementFeel.out.speedMultiplier * (this.grabbed > 0 ? 0.5 : 1);
 
       // ⚡ IMPULSO RELÁMPAGO (DASH dramático estilo Tatsuya / Apex)
       if (input.dashPressed && this.dashCooldown <= 0 && !this.isProne) {

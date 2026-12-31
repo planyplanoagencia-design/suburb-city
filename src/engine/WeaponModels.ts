@@ -74,6 +74,16 @@ const SPECS: Record<WeaponId, WeaponSpec> = {
     cycleDur: 0.46,
     cycleKind: 'bolt',
   },
+  rompelatas: {
+    muzzleY: 0.13,
+    muzzleZ: 0.86,
+    recoilZ: 0.12,
+    recoilPitch: 0.2,
+    recoilSpeed: 18,
+    cycleDelay: 0,
+    cycleDur: 0,
+    cycleKind: 'none',
+  },
 };
 
 const assetCache = new Map<WeaponId, WeaponAsset>();
@@ -173,6 +183,25 @@ function cyl(
 
 /** Sumado a un color, esa pieza brilla con luz propia (ver getSharedMaterial) */
 const GLOW = 0x1000000;
+
+/** Cohete de feria: cuerpo blanco, punta amarilla y aletas celestes */
+function rocketParts(p: THREE.BufferGeometry[], y: number, z: number): void {
+  cyl(p, 0.05, 0.05, 0.22, 8, 0xf4f6f8, 0, y, z);
+  cyl(p, 0.012, 0.062, 0.15, 8, 0xffd21f, 0, y, z + 0.18);
+  cyl(p, 0.063, 0.063, 0.02, 8, 0xff7a1a, 0, y, z + 0.1);
+  for (let i = 0; i < 2; i++) box(p, 0.2, 0.012, 0.09, 0x35b6e8, 0, y, z - 0.07, 0, 0, i * Math.PI / 2);
+}
+
+/** El cohete suelto, para verlo volar */
+export function createRocket(): THREE.Mesh {
+  const p: THREE.BufferGeometry[] = [];
+  rocketParts(p, 0, 0);
+  cyl(p, 0.045, 0.015, 0.16, 6, GLOW + 0xffb02e, 0, 0, -0.19);
+  const mesh = new THREE.Mesh(mergeGeometries(p, false), getSharedMaterial());
+  mesh.scale.setScalar(1.7);
+  mesh.frustumCulled = false;
+  return mesh;
+}
 
 function buildWeaponGeometry(id: WeaponId): THREE.BufferGeometry {
   const p: THREE.BufferGeometry[] = [];
@@ -285,6 +314,20 @@ function buildWeaponGeometry(id: WeaponId): THREE.BufferGeometry {
       cyl(p, 0.026, 0.026, 0.006, 9, ember, sx * 0.034, 0.1, 0.562);
     }
     box(p, 0.02, 0.02, 0.36, gold, 0, 0.136, 0.35);
+  } else if (id === 'rompelatas') {
+    // Tubo naranja con franjas celestes, como una señal de obra: se reconoce de lejos
+    const orange = 0xff7a1a;
+    const sky = 0x35b6e8;
+    box(p, 0.05, 0.13, 0.052, DARK, 0, -0.03, 0, 0.22); // empuñadura
+    box(p, 0.045, 0.12, 0.045, DARK, 0, -0.01, 0.3, -0.1); // empuñadura delantera
+    box(p, 0.06, 0.05, 0.4, DARK, 0, 0.045, 0.14);
+    cyl(p, 0.075, 0.075, 0.95, 10, orange, 0, 0.13, 0.08);
+    for (const z of [-0.26, 0.12, 0.42]) cyl(p, 0.079, 0.079, 0.07, 10, sky, 0, 0.13, z);
+    cyl(p, 0.078, 0.13, 0.16, 10, METAL, 0, 0.13, -0.46); // campana trasera
+    cyl(p, 0.09, 0.09, 0.05, 10, DARK, 0, 0.13, 0.54);
+    box(p, 0.03, 0.1, 0.13, DARK, -0.09, 0.19, 0.12); // visor a un lado
+    box(p, 0.036, 0.05, 0.02, GLOW + 0x7df9ff, -0.09, 0.22, 0.19);
+    rocketParts(p, 0.13, 0.6);
   } else {
     // "Iguana": francotirador verde con mira enorme y cresta
     const green = 0x1f9d4d;

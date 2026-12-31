@@ -127,6 +127,21 @@ const PROFILES: Record<WeaponId, HandlingProfile> = {
     airMul: 1.9,
     firstShotMul: [0.75, 0.9, 1.0],
   },
+  rompelatas: {
+    pattern: [p(3.4, 0.5), p(3.4, -0.5)],
+    spreadPerShot: 0,
+    spreadCap: 0,
+    spreadRecovery: 0.1,
+    crosshairMax: 0.09,
+    recoilStiffness: 60,
+    aimMul: 0.5,
+    crouchMul: 0.8,
+    proneMul: 0.8,
+    moveMul: 1,
+    sprintMul: 1,
+    airMul: 1,
+    firstShotMul: [1, 1, 1],
+  },
 };
 
 const DEFAULT_DEF: WeaponDef = {

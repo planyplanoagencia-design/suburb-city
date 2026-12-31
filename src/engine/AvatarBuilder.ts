@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CharacterAppearance, JerseyId } from '../types/game';
+import type { CharacterAppearance } from '../types/game';
+import { avatarAtlas, disposeAtlases, forearmPart, headPart, parachutePart, Part, shinPart, thighPart, torsoPart, upperArmPart } from './AvatarModel';
 import { WeaponModel } from './WeaponModels';
 
 export type AvatarEmoteId = 'none' | 'wave' | 'booyah' | 'tactical' | 'dance';
@@ -39,407 +40,19 @@ export interface AvatarRig {
   elbowR: THREE.Group;
   parachute: THREE.Group;
   cameraHeadOffset: number; // altura de la cámara sobre los ojos, en metros
-  nameSprite?: THREE.Sprite;
+  /** El servidor puede cambiar el color propio si otro ya lo tenía */
+  setColor: (color: string) => void;
   weaponModel?: WeaponModel;
   animate: (params: AvatarAnimParams) => void;
 }
 
-const MAX_ATLAS = 32;
-// Caché LRU de texturas compartidas (atlas 512x512 por apariencia + gradiente radial 64x64)
-const atlasCache = new Map<string, THREE.CanvasTexture>();
 let fakeShadowTexture: THREE.CanvasTexture | null = null;
 
 /** Libera todas las texturas en caché de avatares y sombra falsa. */
 export function disposeAvatarCaches(): void {
-  for (const tex of atlasCache.values()) tex.dispose();
-  atlasCache.clear();
-  if (fakeShadowTexture) {
-    fakeShadowTexture.dispose();
-    fakeShadowTexture = null;
-  }
-}
-
-function getSleeveColor(jersey: JerseyId): string {
-  switch (jersey) {
-    case 'celeste10': return '#38bdf8';
-    case 'azulgrana': return '#dc2626';
-    case 'rojinegro': return '#b91c1c';
-    case 'blanca': return '#f1f5f9';
-    case 'marino': return '#1e3a8a';
-    case 'amarillo_negro': return '#eab308';
-    case 'mostaza_rayas': return '#ca8a04';
-    case 'vino': return '#9f1239';
-    case 'fucsia': return '#f8fafc';
-    case 'lila': return '#a855f7';
-    default: return '#a3e635';
-  }
-}
-
-function getHairColor(hair: CharacterAppearance['hair']): string {
-  if (hair === 'blonde') return '#d97706';
-  if (hair === 'cap') return '#0f172a';
-  if (hair === 'long_wavy') return '#241813';
-  if (hair === 'pigtails') return '#331e14';
-  return '#171717';
-}
-
-function getHairAccent(hair: CharacterAppearance['hair']): string {
-  if (hair === 'cap') return '#38bdf8';
-  if (hair === 'ponytail') return '#ec4899';
-  if (hair === 'pigtails') return '#a855f7';
-  return '#1f2937';
-}
-
-function getGlassesColor(glasses: CharacterAppearance['glasses']): string {
-  if (glasses === 'pink') return '#f9a8d4';
-  if (glasses === 'cyan') return '#38bdf8';
-  return '#0f172a';
-}
-
-/**
- * Atlas 512x512 en cuadrícula 4x4 (16 celdas de 128x128) para un ÚNICO MeshStandardMaterial.
- * Fila 0 (arriba, y=0):   (0,0) Camiseta | (1,0) Mangas     | (2,0) Piel        | (3,0) Ojo
- * Fila 1 (y=128):         (0,1) Pantaloneta y muslo | (1,1) Zapatos    | (2,1) Cabello     | (3,1) Acento/Gorra
- * Fila 2 (y=256):         (0,2) Mochila  | (1,2) Dron/Cyan  | (2,2) Arma Metal  | (3,2) Lentes
- * Fila 3 (abajo, y=384):  (0,3) Paracaí. | (1,3) Franja Par | (2,3) Cuerdas     | (3,3) Pretina y media con rodilla
- */
-function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTexture {
-  const face = appearance.face ?? 'sonrisa';
-  const hairCol = appearance.hairColor || getHairColor(appearance.hair);
-  const key = [
-    appearance.jersey,
-    appearance.hair,
-    hairCol,
-    face,
-    appearance.skin,
-    appearance.pants,
-    appearance.shoes,
-    appearance.glasses,
-    appearance.pack,
-  ].join('|');
-
-  const cached = atlasCache.get(key);
-  if (cached) {
-    // Refresca orden LRU
-    atlasCache.delete(key);
-    atlasCache.set(key, cached);
-    return cached;
-  }
-
-  if (atlasCache.size >= MAX_ATLAS) {
-    const firstKey = atlasCache.keys().next().value;
-    if (firstKey !== undefined) {
-      atlasCache.get(firstKey)?.dispose();
-      atlasCache.delete(firstKey);
-    }
-  }
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  const T = 128;
-
-  const fillTile = (col: number, row: number, color: string, shadeBottom = true) => {
-    const x = col * T;
-    const y = row * T;
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, T, T);
-    if (shadeBottom) {
-      const grad = ctx.createLinearGradient(x, y, x, y + T);
-      grad.addColorStop(0, 'rgba(255,255,255,0.08)');
-      grad.addColorStop(1, 'rgba(0,0,0,0.16)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(x, y, T, T);
-    }
-  };
-
-  // (0,0) Camiseta del barrio (128x128)
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, T, T);
-  ctx.clip();
-  drawJerseyTile(ctx, appearance.jersey, T);
-  ctx.restore();
-
-  // (1,0) Mangas
-  const sleeve = getSleeveColor(appearance.jersey);
-  fillTile(1, 0, sleeve);
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillRect(T, 98, T, 8);
-
-  // (2,0) Piel con leve sombreado suave
-  fillTile(2, 0, appearance.skin);
-
-  // (3,0) Ojo estilizado nítido con expresión según face
-  {
-    const ox = 3 * T;
-    const oy = 0;
-    ctx.fillStyle = appearance.skin;
-    ctx.fillRect(ox, oy, T, T);
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.ellipse(ox + 64, oy + 72, 46, face === 'estrella' ? 40 : 35, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = face === 'estrella' ? '#1d4ed8' : '#18181b';
-    ctx.beginPath();
-    ctx.arc(ox + 64, oy + 72, face === 'estrella' ? 27 : 24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(ox + 73, oy + 62, 9, 0, Math.PI * 2);
-    ctx.fill();
-    if (face === 'estrella') {
-      ctx.beginPath();
-      ctx.arc(ox + 52, oy + 82, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#111827';
-    ctx.save();
-    ctx.translate(ox + 64, oy + 26);
-    if (face === 'serio') ctx.rotate(0.14);
-    else if (face === 'estrella') ctx.translate(0, -6);
-    ctx.fillRect(-50, -8, 100, face === 'serio' ? 18 : 15);
-    ctx.restore();
-  }
-
-  // (0,1) Pantalón / Short
-  // Pantaloneta deportiva con franja lateral; abajo asoma el muslo
-  fillTile(0, 1, appearance.pants);
-  ctx.fillStyle = '#f8fafc';
-  for (const sx of [26, 90]) ctx.fillRect(sx, T, 9, 64);
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.fillRect(0, T + 64, T, 32);
-  ctx.fillStyle = appearance.skin;
-  ctx.fillRect(0, T + 94, T, 34);
-
-  // (1,1) Zapatos deportivos con suela blanca
-  fillTile(1, 1, appearance.shoes);
-  // Zapatilla de indoor: franjas claras y suela de goma color caramelo
-  ctx.fillStyle = appearance.shoes === '#f8fafc' ? '#1d4ed8' : '#f8fafc';
-  for (const k of [34, 74]) ctx.fillRect(T + k, T + 34, 16, 50);
-  ctx.fillRect(T, T + 88, T, 8);
-  ctx.fillStyle = '#c98b4a';
-  ctx.fillRect(T, T + 96, T, 32);
-
-  // (2,1) Cabello con color personalizable + sutil textura de mechones
-  fillTile(2, 1, hairCol);
-  ctx.fillStyle = 'rgba(255,255,255,0.08)';
-  for (let i = 0; i < 12; i++) {
-    ctx.fillRect(2 * T + i * 11, T, 3, T);
-  }
-
-  // (3,1) Acento de gorra / liga de cabello
-  fillTile(3, 1, getHairAccent(appearance.hair));
-
-  // (0,2) Mochila táctica / dron
-  fillTile(0, 2, appearance.pack === 'drone_pack' ? '#1e293b' : '#4b5563');
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(12, 2 * T + 18, T - 24, T - 36);
-
-  // (1,2) Acento cyan dron / mira
-  fillTile(1, 2, '#38bdf8', false);
-
-  // (2,2) Boca / Expresión facial estilizada (sobre fondo piel)
-  {
-    const mx = 2 * T;
-    const my = 2 * T;
-    ctx.fillStyle = appearance.skin;
-    ctx.fillRect(mx, my, T, T);
-    ctx.strokeStyle = '#18181b';
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 10;
-    if (face === 'serio') {
-      ctx.beginPath();
-      ctx.moveTo(mx + 26, my + 68);
-      ctx.quadraticCurveTo(mx + 68, my + 66, mx + 102, my + 56);
-      ctx.stroke();
-    } else if (face === 'estrella') {
-      ctx.fillStyle = '#991b1b';
-      ctx.beginPath();
-      ctx.arc(mx + 64, my + 54, 38, 0.08 * Math.PI, 0.92 * Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(mx + 34, my + 54, 60, 14);
-      ctx.stroke();
-    } else if (face === 'guino') {
-      ctx.beginPath();
-      ctx.moveTo(mx + 28, my + 58);
-      ctx.quadraticCurveTo(mx + 64, my + 92, mx + 102, my + 48);
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(mx + 64, my + 52, 34, 0.1 * Math.PI, 0.9 * Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  // (3,2) Lentes (marco + brillo)
-  const gCol = getGlassesColor(appearance.glasses);
-  fillTile(3, 2, gCol, false);
-  ctx.fillStyle = appearance.glasses === 'dark' ? '#020617' : 'rgba(255,255,255,0.45)';
-  ctx.fillRect(3 * T + 18, 2 * T + 22, T - 36, T - 44);
-
-  // (0,3) Paracaídas azul
-  fillTile(0, 3, '#0284c7');
-  // (1,3) Paracaídas franja amarilla
-  fillTile(1, 3, '#facc15');
-  // (2,3) Cuerdas claras
-  fillTile(2, 3, '#e2e8f0', false);
-  // (3,3) Cinturón oscuro
-  fillTile(3, 3, appearance.pants);
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(3 * T, 3 * T + 56, 64, 14);
-  // Mitad derecha: rodilla arriba y media alta con dos franjas
-  ctx.fillStyle = appearance.skin;
-  ctx.fillRect(3 * T + 64, 3 * T, 64, 64);
-  ctx.fillStyle = sleeve;
-  ctx.fillRect(3 * T + 64, 3 * T + 62, 64, 66);
-  ctx.fillStyle = sleeve === '#f1f5f9' || sleeve === '#f8fafc' ? '#b91c1c' : '#f8fafc';
-  ctx.fillRect(3 * T + 64, 3 * T + 68, 64, 7);
-  ctx.fillRect(3 * T + 64, 3 * T + 80, 64, 7);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  atlasCache.set(key, tex);
-  return tex;
-}
-
-const JERSEY_NUMBER: Partial<Record<JerseyId, string>> = {
-  azulgrana: '9', rojinegro: '7', blanca: '20', marino: '5', amarillo_negro: '11', mostaza_rayas: '8', vino: '19', fucsia: '14', lila: '6', tactico: '1',
-};
-
-function drawJerseyTile(ctx: CanvasRenderingContext2D, jersey: JerseyId, s: number): void {
-  if (jersey === 'celeste10') {
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(42, 0, 44, s);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(0, 0, s, 10);
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 42px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('10', 64, 78);
-  } else if (jersey === 'azulgrana') {
-    for (let i = 0; i < 6; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#1d4ed8';
-      ctx.fillRect(i * 22, 0, 22, s);
-    }
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(0, 0, s, 8);
-  } else if (jersey === 'rojinegro') {
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#111827';
-      ctx.fillRect(0, i * 16, s, 16);
-    }
-  } else if (jersey === 'blanca') {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#b91c1c';
-    ctx.fillRect(0, 0, s, 14);
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(0, 14, s, 5);
-    ctx.fillStyle = '#b91c1c';
-    ctx.fillRect(54, 42, 20, 24);
-  } else if (jersey === 'marino') {
-    ctx.fillStyle = '#1e3a8a';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(0, 88, s, 40);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(80, 34, 18, 22);
-  } else if (jersey === 'amarillo_negro') {
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(0, 0, s, 24);
-    ctx.fillRect(0, 92, s, 36);
-    ctx.fillStyle = '#1f2937';
-    ctx.fillRect(86, 36, 18, 12);
-  } else if (jersey === 'mostaza_rayas') {
-    ctx.fillStyle = '#ca8a04';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#854d0e';
-    for (let y = 0; y < s; y += 12) ctx.fillRect(0, y, s, 4);
-  } else if (jersey === 'vino') {
-    ctx.fillStyle = '#9f1239';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#fda4af';
-    ctx.fillRect(0, 96, s, 10);
-  } else if (jersey === 'fucsia') {
-    ctx.fillStyle = '#ec4899';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(0, 0, s, 18);
-    ctx.fillStyle = '#fbcfe8';
-    ctx.fillRect(20, 56, 88, 12);
-  } else if (jersey === 'lila') {
-    ctx.fillStyle = '#a855f7';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#f5d0fe';
-    ctx.fillRect(0, 100, s, 16);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(54, 40, 20, 20);
-  } else {
-    // Arquero
-    ctx.fillStyle = '#a3e635';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#14532d';
-    for (let i = 0; i < 4; i++) ctx.fillRect(0, 84 + i * 12, s, 5);
-  }
-  // Uniforme de equipo: número al pecho, cuello en V y ribete a los lados
-  const num = JERSEY_NUMBER[jersey];
-  if (num) {
-    ctx.font = '900 50px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.lineWidth = 8;
-    ctx.lineJoin = 'round';
-    const light = jersey === 'blanca';
-    ctx.strokeStyle = light ? '#f8fafc' : '#0f172a';
-    ctx.fillStyle = light ? '#b91c1c' : '#ffffff';
-    ctx.strokeText(num, 64, 84);
-    ctx.fillText(num, 64, 84);
-  }
-  ctx.fillStyle = jersey === 'blanca' ? '#b91c1c' : '#f8fafc';
-  ctx.beginPath();
-  ctx.moveTo(38, 0);
-  ctx.lineTo(64, 24);
-  ctx.lineTo(90, 0);
-  ctx.fill();
-  ctx.fillRect(0, 0, 5, s);
-  ctx.fillRect(s - 5, 0, 5, s);
-  // Sombreado sutil de volumen del pecho a la cintura
-  const grad = ctx.createLinearGradient(0, 0, 0, s);
-  grad.addColorStop(0, 'rgba(255,255,255,0.08)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.16)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, s, s);
-}
-
-/** Remapea los UVs de una geometría hacia la celda (col, row) del atlas 4x4 (512x512). */
-function remapUV<T extends THREE.BufferGeometry>(geo: T, col: number, row: number, pad = 0.015, w = 1): T {
-  const uv = geo.attributes.uv;
-  if (!uv) return geo;
-  const tile = 0.25;
-  const u0 = col * tile + pad;
-  const u1 = (col + w) * tile - pad;
-  // En Three.js CanvasTexture flipY = true por defecto: row 0 queda en v=[0.75..1.0]
-  const v1 = 1 - row * tile - pad;
-  const v0 = 1 - (row + 1) * tile + pad;
-  for (let i = 0; i < uv.count; i++) {
-    const u = uv.getX(i);
-    const v = uv.getY(i);
-    uv.setXY(i, u0 + u * (u1 - u0), v0 + v * (v1 - v0));
-  }
-  uv.needsUpdate = true;
-  return geo;
+  disposeAtlases();
+  fakeShadowTexture?.dispose();
+  fakeShadowTexture = null;
 }
 
 /** Crea sombra falsa radial 64x64 de bajo costo (cero shadow maps). */
@@ -502,169 +115,31 @@ export function createNameTagSprite(name: string, accent = '#22c55e', behindWall
   return sprite;
 }
 
-/** Torso esculpido atlético: proporciones humanas más naturales con hombros suaves y cintura entallada. */
-function buildSculptedTorsoGeo(): THREE.BoxGeometry {
-  const geo = new THREE.BoxGeometry(0.46, 0.64, 0.27, 2, 2, 2);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    if (y > 0.2) {
-      // Hombros redondeados suaves (elimina esquinas de caja)
-      pos.setXYZ(i, x * 0.96, y, z * 0.88);
-    } else if (y < -0.1) {
-      // Cintura inferior entallada
-      pos.setXYZ(i, x * 0.8, y, z * 0.84);
-    } else if (Math.abs(y) < 0.08) {
-      pos.setXYZ(i, x * 0.88, y, z * 0.94);
-    }
-  }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  return remapUV(geo, 0, 0);
-}
-
-export function buildAvatar(appearance: CharacterAppearance, showNameTag = false): AvatarRig {
+export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
+  const mat = new THREE.MeshStandardMaterial({ map: avatarAtlas(appearance), roughness: 0.8, metalness: 0.06 });
 
-  // Material único MeshStandardMaterial con atlas 512x512 y polygonOffset anti z-fighting
-  const atlasTex = getAvatarAtlasTexture(appearance);
-  const mat = new THREE.MeshStandardMaterial({
-    map: atlasTex,
-    roughness: 0.78,
-    metalness: 0.08,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-
-  // === TORSO Y CINTURA ===
-  const torso = new THREE.Mesh(buildSculptedTorsoGeo(), mat);
-  torso.position.set(0, 1.07, 0);
-  bodyGroup.add(torso);
-
-  const belt = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.385, 0.09, 0.24), 3, 3, 0.015, 0.5), mat);
-  belt.position.set(0, 0.74, 0);
-  bodyGroup.add(belt);
-
-  const neck = new THREE.Mesh(remapUV(new THREE.CylinderGeometry(0.06, 0.072, 0.1, 6, 1, true), 2, 0), mat);
-  neck.position.set(0, 1.43, 0);
-  bodyGroup.add(neck);
-
-  // === CABEZA (IcosahedronGeometry(0.16, 1) escalada (1, 1.15, 0.95)) ===
-  const head = new THREE.Mesh(remapUV(new THREE.IcosahedronGeometry(0.16, 1), 2, 0), mat);
-  head.scale.set(1, 1.15, 0.95);
-  head.position.set(0, 1.62, 0.01);
-  bodyGroup.add(head);
-
-  // Ojos y boca expresiva: hijos de la cabeza (z=0.156 evita z-fighting)
-  const eyeGeo = remapUV(new THREE.PlaneGeometry(0.045, 0.035), 3, 0, 0.008);
-  const eyeL = new THREE.Mesh(eyeGeo, mat);
-  eyeL.position.set(-0.056, 0.015, 0.156);
-  eyeL.rotation.y = -0.18;
-  const eyeR = new THREE.Mesh(eyeGeo, mat);
-  eyeR.position.set(0.056, 0.015, 0.156);
-  eyeR.rotation.y = 0.18;
-  if (appearance.face === 'guino') {
-    eyeR.scale.y = 0.22;
-  }
-  const mouth = new THREE.Mesh(remapUV(new THREE.PlaneGeometry(0.068, 0.032), 2, 2, 0.01), mat);
-  mouth.position.set(0, -0.052, 0.156);
-  head.add(eyeL, eyeR, mouth);
-
-  // Peinados / Gorra (estilizados, sin cubos pesados, usando el mismo atlas)
-  attachHair(head, appearance.hair, mat);
-
-  // Lentes opcionales (usando celda 3,2 del atlas)
-  if (appearance.glasses && appearance.glasses !== 'none') {
-    const lensGeo = remapUV(new THREE.BoxGeometry(0.062, 0.046, 0.018), 3, 2);
-    const glL = new THREE.Mesh(lensGeo, mat);
-    glL.position.set(-0.056, 0.016, 0.166);
-    const glR = new THREE.Mesh(lensGeo, mat);
-    glR.position.set(0.056, 0.016, 0.166);
-    const bridge = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.038, 0.014, 0.016), 3, 2), mat);
-    bridge.position.set(0, 0.022, 0.168);
-    head.add(glL, glR, bridge);
-  }
-
-  // === PIERNAS ARTICULADAS (CapsuleGeometry capSegments=2, radialSegments=6 + kneeL/R) ===
-  // Pantaloneta suelta sobre el muslo, y media alta con la rodilla al aire, cada una en una sola pieza
-  const lathe = (pts: Array<[number, number]>) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 8);
-  const thighGeo = remapUV(lathe([[0.066, -0.19], [0.076, -0.1], [0.122, -0.108], [0.112, 0.06], [0.07, 0.19]]), 0, 1);
-  const shinGeo = remapUV(lathe([[0.05, -0.17], [0.07, 0.0], [0.068, 0.09], [0.072, 0.13], [0.03, 0.2]]), 3.5, 3, 0.015, 0.5);
-  const shoeGeo = remapUV(new THREE.BoxGeometry(0.15, 0.1, 0.25), 1, 1);
-
-  const buildLeg = (sideX: number) => {
-    const hip = new THREE.Group();
-    hip.position.set(sideX, 0.72, 0);
-
-    const thigh = new THREE.Mesh(thighGeo, mat);
-    thigh.position.set(0, -0.17, 0);
-    hip.add(thigh);
-
-    const knee = new THREE.Group();
-    knee.position.set(0, -0.34, 0);
-    hip.add(knee);
-
-    const shin = new THREE.Mesh(shinGeo, mat);
-    shin.position.set(0, -0.16, 0);
-    knee.add(shin);
-
-    const shoe = new THREE.Mesh(shoeGeo, mat);
-    shoe.position.set(0, -0.33, 0.045);
-    knee.add(shoe);
-
-    bodyGroup.add(hip);
-    return { hip, knee };
+  const joint = (parent: THREE.Object3D, part: Part, x: number, y: number, z = 0) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.add(part.mesh(mat));
+    parent.add(g);
+    return g;
   };
+  bodyGroup.add(torsoPart(appearance).mesh(mat));
+  joint(bodyGroup, headPart(appearance), 0, 1.62, 0.01);
+  const leftLeg = joint(bodyGroup, thighPart(appearance, false), -0.115, 0.76);
+  const rightLeg = joint(bodyGroup, thighPart(appearance, true), 0.115, 0.76);
+  const kneeL = joint(leftLeg, shinPart(appearance), 0, -0.36);
+  const kneeR = joint(rightLeg, shinPart(appearance), 0, -0.36);
+  const leftArm = joint(bodyGroup, upperArmPart(appearance), -0.295, 1.32);
+  const rightArm = joint(bodyGroup, upperArmPart(appearance), 0.295, 1.32);
+  const elbowL = joint(leftArm, forearmPart(appearance), 0, -0.26);
+  const elbowR = joint(rightArm, forearmPart(appearance), 0, -0.26);
 
-  const legL = buildLeg(-0.115);
-  const legR = buildLeg(0.115);
-  const leftLeg = legL.hip;
-  const rightLeg = legR.hip;
-  const kneeL = legL.knee;
-  const kneeR = legR.knee;
-
-  // === BRAZOS ARTICULADOS (CapsuleGeometry capSegments=2, radialSegments=6 + elbowL/R) ===
-  const upperArmGeo = remapUV(new THREE.CapsuleGeometry(0.064, 0.16, 2, 6), 1, 0);
-  const forearmGeo = remapUV(new THREE.CapsuleGeometry(0.054, 0.16, 2, 6), 2, 0);
-  const handGeo = remapUV(new THREE.OctahedronGeometry(0.054, 0), 2, 0);
-
-  const buildArm = (sideX: number) => {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(sideX, 1.33, 0);
-
-    const upper = new THREE.Mesh(upperArmGeo, mat);
-    upper.position.set(0, -0.13, 0);
-    shoulder.add(upper);
-
-    const elbow = new THREE.Group();
-    elbow.position.set(0, -0.26, 0);
-    shoulder.add(elbow);
-
-    const forearm = new THREE.Mesh(forearmGeo, mat);
-    forearm.position.set(0, -0.13, 0);
-    elbow.add(forearm);
-
-    const hand = new THREE.Mesh(handGeo, mat);
-    hand.position.set(0, -0.26, 0.01);
-    elbow.add(hand);
-
-    bodyGroup.add(shoulder);
-    return { shoulder, elbow };
-  };
-
-  const armL = buildArm(-0.285);
-  const armR = buildArm(0.285);
-  const leftArm = armL.shoulder;
-  const rightArm = armR.shoulder;
-  const elbowL = armL.elbow;
-  const elbowR = armR.elbow;
-
-  // Arma 3D estilizada en la mano derecha (origen en empuñadura, cañón +Z)
+  // Arma 3D en la mano derecha (origen en empuñadura, cañón +Z)
   const blasterGroup = new THREE.Group();
   blasterGroup.position.set(0, -0.26, 0.02);
   elbowR.add(blasterGroup);
@@ -672,41 +147,8 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   weaponModel.root.scale.setScalar(1.18); // algo exagerada: el arma debe reconocerse de lejos
   blasterGroup.add(weaponModel.root);
 
-  // Mochila / Dron en espalda (-Z)
-  if (appearance.pack !== 'none') {
-    const bag = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.33, 0.4, 0.15), 0, 2), mat);
-    bag.position.set(0, 1.08, -0.21);
-    bodyGroup.add(bag);
-    if (appearance.pack === 'drone_pack') {
-      const strip = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.22, 0.07, 0.04), 1, 2), mat);
-      strip.position.set(0, 0.08, -0.085);
-      bag.add(strip);
-    }
-  }
-
-  // Paracaídas ligero (mismo atlas)
-  const parachute = new THREE.Group();
-  const canopyMain = new THREE.Mesh(remapUV(new THREE.BoxGeometry(2.6, 0.12, 1.25), 0, 3), mat);
-  canopyMain.position.set(0, 3.25, 0);
-  const canopyMid = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.68, 0.14, 1.28), 1, 3), mat);
-  canopyMid.position.set(0, 3.26, 0);
-  const cordGeo = remapUV(new THREE.CylinderGeometry(0.014, 0.014, 1.95, 4, 1, true), 2, 3);
-  const cordL = new THREE.Mesh(cordGeo, mat);
-  cordL.position.set(-0.5, 2.25, 0);
-  cordL.rotation.z = 0.34;
-  const cordR = new THREE.Mesh(cordGeo, mat);
-  cordR.position.set(0.5, 2.25, 0);
-  cordR.rotation.z = -0.34;
-  parachute.add(canopyMain, canopyMid, cordL, cordR);
+  const parachute = joint(root, parachutePart(), 0, 0);
   parachute.visible = false;
-  root.add(parachute);
-
-  let nameSprite: THREE.Sprite | undefined;
-  if (showNameTag) {
-    nameSprite = createNameTagSprite(appearance.name);
-    nameSprite.position.set(0, 2.15, 0);
-    root.add(nameSprite);
-  }
 
   // Escalado ligero por complexión/estatura (compact / normal / tall)
   const buildScaleX = appearance.build === 'tall' ? 1.12 : appearance.build === 'compact' ? 0.9 : 1.0;
@@ -740,8 +182,10 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
     elbowR,
     parachute,
     cameraHeadOffset,
-    nameSprite,
     weaponModel,
+    setColor(color: string) {
+      mat.map = avatarAtlas({ ...appearance, color });
+    },
     animate(p: AvatarAnimParams) {
       const { dt, speed, grounded, crouching, prone, freefall, parachuting, aiming, shooting, leanStrafe, leanForward } = p;
       animTime += dt;
@@ -1026,52 +470,4 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
       weaponModel.update(dt);
     },
   };
-}
-
-function attachHair(
-  head: THREE.Mesh,
-  hair: CharacterAppearance['hair'],
-  mat: THREE.MeshStandardMaterial,
-): void {
-  // Casquete craneal redondeado base (80 tris, sigue la forma de la cabeza sin bloques)
-  const cap = new THREE.Mesh(remapUV(new THREE.IcosahedronGeometry(0.168, 1), 2, 1), mat);
-  cap.scale.set(1.02, 0.72, 1.02);
-  cap.position.set(0, 0.068, -0.012);
-  head.add(cap);
-
-  if (hair === 'cap') {
-    const brim = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.24, 0.025, 0.14), 3, 1), mat);
-    brim.position.set(0, 0.085, 0.145);
-    head.add(brim);
-  } else if (hair === 'bangs' || hair === 'taper') {
-    const front = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.22, 0.055, 0.06), 2, 1), mat);
-    front.position.set(0, 0.095, 0.125);
-    head.add(front);
-  } else if (hair === 'curly') {
-    cap.scale.set(1.1, 0.85, 1.08);
-    cap.position.set(0, 0.085, -0.008);
-  } else if (hair === 'long_wavy') {
-    const back = new THREE.Mesh(remapUV(new THREE.CapsuleGeometry(0.12, 0.24, 2, 6), 2, 1), mat);
-    back.scale.set(1.2, 1, 0.55);
-    back.position.set(0, -0.1, -0.11);
-    head.add(back);
-  } else if (hair === 'ponytail') {
-    const tie = new THREE.Mesh(remapUV(new THREE.OctahedronGeometry(0.04, 0), 3, 1), mat);
-    tie.position.set(0, 0.06, -0.16);
-    const tail = new THREE.Mesh(remapUV(new THREE.CapsuleGeometry(0.05, 0.22, 2, 6), 2, 1), mat);
-    tail.position.set(0, -0.06, -0.2);
-    tail.rotation.x = 0.22;
-    head.add(tie, tail);
-  } else if (hair === 'pigtails') {
-    const tailGeo = remapUV(new THREE.CapsuleGeometry(0.042, 0.18, 2, 6), 2, 1);
-    const tieGeo = remapUV(new THREE.OctahedronGeometry(0.032, 0), 3, 1);
-    for (const sx of [-1, 1]) {
-      const tie = new THREE.Mesh(tieGeo, mat);
-      tie.position.set(sx * 0.155, 0.05, -0.04);
-      const tail = new THREE.Mesh(tailGeo, mat);
-      tail.position.set(sx * 0.185, -0.06, -0.05);
-      tail.rotation.z = sx * -0.18;
-      head.add(tie, tail);
-    }
-  }
 }

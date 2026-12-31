@@ -1,6 +1,7 @@
 import { MAP_HALF_SIZE, PLANE_FROM, PLANE_TO } from '../config/constants';
 import { BotEntity } from '../engine/BotManager';
 import type { MinimapBase } from '../engine/SuburbMapBuilder';
+import { Crowd, CROWD_COLORS, crowdLevel } from './DropView';
 import { LootItem, MissionTarget, PoiLabel, RemotePlayerState, SafeZoneState } from '../types/game';
 
 export class MinimapUI {
@@ -59,6 +60,8 @@ export class MinimapUI {
     bots: BotEntity[],
     remotes: Map<string, RemotePlayerState>,
     planePos: { x: number; z: number } | null,
+    crowds: Crowd[] | null,
+    myColor: string,
   ): void {
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -80,6 +83,16 @@ export class MinimapUI {
       ctx.lineTo(toX(PLANE_TO[0]), toY(PLANE_TO[1]));
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+
+    // Mientras se cae: dónde hay mucha gente y dónde poca
+    for (const c of crowds ?? []) {
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = CROWD_COLORS[crowdLevel(c.n)];
+      ctx.beginPath();
+      ctx.arc(toX(c.x), toY(c.z), 9 + c.n * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
     }
 
     // Etiquetas nítidas de sectores de Guayaquil con borde oscuro para legibilidad
@@ -114,8 +127,17 @@ export class MinimapUI {
     ctx.strokeStyle = 'rgba(255,255,255,0.4)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(toX(safeZone.centerX), toY(safeZone.centerZ), safeZone.targetRadius * scale, 0, Math.PI * 2);
+    ctx.arc(toX(safeZone.nextX), toY(safeZone.nextZ), safeZone.targetRadius * scale, 0, Math.PI * 2);
     ctx.stroke();
+    // Fuera del círculo que viene: una línea dice por dónde ir
+    if (!crowds && Math.hypot(playerX - safeZone.nextX, playerZ - safeZone.nextZ) > safeZone.targetRadius) {
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(toX(playerX), toY(playerZ));
+      ctx.lineTo(toX(safeZone.nextX), toY(safeZone.nextZ));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 2;
@@ -132,11 +154,14 @@ export class MinimapUI {
       ctx.fill();
     }
 
-    // Jugadores reales online (verde brillante con borde blanco)
+    // Cada compañero con su color y borde oscuro
+    ctx.strokeStyle = '#0b1220';
+    ctx.lineWidth = 1.5;
     for (const rp of remotes.values()) {
-      ctx.fillStyle = '#4ade80';
+      ctx.fillStyle = rp.appearance.color;
       ctx.beginPath();
-      ctx.arc(toX(rp.x), toY(rp.z), 3.8, 0, Math.PI * 2);
+      ctx.arc(toX(rp.x), toY(rp.z), 4.2, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.fill();
     }
 
@@ -146,12 +171,13 @@ export class MinimapUI {
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(-playerYaw);
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = myColor;
     ctx.beginPath();
     ctx.moveTo(0, -6.2);
     ctx.lineTo(4.6, 5);
     ctx.lineTo(-4.6, 5);
     ctx.closePath();
+    ctx.stroke();
     ctx.fill();
     ctx.restore();
   }

@@ -14,11 +14,11 @@ export class Barrio extends DurableObject {
 
   constructor(ctx, env) {
     super(ctx, env);
-    // Solo se guardan los códigos de sala; nunca nombres ni datos de los jugadores
+    // Solo se guardan los códigos de sala y los pases al azar para volver a entrar; nunca nombres ni datos de los jugadores
     ctx.blockConcurrencyWhile(async () => {
-      for (const [code, p] of (await ctx.storage.get('privadas')) ?? []) this.hub.privates.set(code, { ...p, wait: new Map() });
+      for (const [code, p] of (await ctx.storage.get('privadas')) ?? []) this.hub.privates.set(code, { ...p, wait: new Map(), passes: new Set(p.passes) });
     });
-    this.hub.onPrivatesChanged = () => ctx.storage.put('privadas', [...this.hub.privates].map(([code, { v, difficulty, used }]) => [code, { v, difficulty, used }]));
+    this.hub.onPrivatesChanged = () => ctx.storage.put('privadas', [...this.hub.privates].map(([code, { v, difficulty, vs, used, passes }]) => [code, { v, difficulty, vs, used, passes: [...passes] }]));
   }
 
   async fetch(request) {
@@ -33,7 +33,7 @@ export class Barrio extends DurableObject {
       } catch {
         // Se cerró a mitad del envío: el evento 'close' lo saca de la sala
       }
-    });
+    }, request.headers.get('CF-Connecting-IP') ?? '');
     if (!conn) {
       ws.close(1013, 'lleno');
       return new Response(null, { status: 101, webSocket: client });

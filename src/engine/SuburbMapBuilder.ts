@@ -1,3 +1,4 @@
+import { buildMonigote } from './Monigote';
 import * as THREE from 'three';
 import { BoxCollider, PoiLabel, WalkableSurface, Zipline } from '../types/game';
 import { esteroTexture, FACADE, seeded, SignDef } from './BarrioTextures';
@@ -988,6 +989,9 @@ export function buildSuburbMap(): MapBuildResult {
     group.add(cloud);
   }
 
+  // El monigote de Año Viejo, en media calle: lejos del callejón y con paso a los dos lados
+  buildMonigote(group, colliders, X19, Z_ARO, Math.PI);
+
   b.addTo(group);
 
   // ===== 6. Puntos de juego =====
@@ -997,7 +1001,7 @@ export function buildSuburbMap(): MapBuildResult {
     [-27, -36], [-31, -31], [-15, -37], [-3, -34], [14, -37], [24, -40.8], [X19, -37], // zona A y Chambers
     [-17.3, -47], [-24, -56], [-40, -47], [-50, -42], // orilla del Estero
     [X20, -13], [X20 + 1, 7], [X20 - 1, 27], [X20, 38], [X20, 56], // la 20
-    [X19, -50], [X19 + 1, -64], [X19, -9], [X19 - 1, 10], [X19, 25], [28.5, 37.5], [35, 41], [X19, 56], // la 19 y zona B
+    [X19, -50], [X19 + 1, -64], [X19, -9], [X19 - 1, 10], [X19, 25], [34, 30.5], [35, 41], [X19, 56], // la 19 y zona B
     [-10, 36], [9, 35], [18, 37], [48, 35], [62, 37], [-46, 36], [-62, 35], // Arosemena
     [0, -10], [-7, -2.8], [6, -2], [-11, 7], [2, 7.5], [11, 11], [-5, 16], [0.2, -24], [3.2, 24], [-17, -5.7], [17, 8.3], // patios y pasajes
     [46, -36], [62, -35],
@@ -1014,20 +1018,20 @@ export function buildSuburbMap(): MapBuildResult {
     missionSpots: [
       { ...spot(inAlley(11)), label: 'Salida del Callejón Chambers' },
       { x: X20 + 1, z: Z_CH + 1, label: 'La 20 y Chambers' },
-      { x: X19, z: Z_ARO, label: 'La 19 y Jaime Puig Arosemena' },
+      { x: X19 - 7.5, z: Z_ARO, label: 'La 19 y Jaime Puig Arosemena' },
       { x: 0, z: 0, label: 'Patio de la Cuadra' },
     ],
     // Bando aliado: sale del callejón. Bando rival: viene de la zona B.
     botSpawns: [
       spot(inAlley(39)), spot(inAlley(43, 0.8)), spot(inAlley(33, -0.6)),
-      { x: X19, z: 40 }, { x: 21, z: 36 }, { x: X19, z: 26 }, { x: 41, z: 36 }, { x: X19, z: 54 },
+      { x: X19, z: 43 }, { x: 21, z: 36 }, { x: X19, z: 26 }, { x: 41, z: 36 }, { x: X19, z: 54 },
       { x: 50, z: 37 }, { x: 36, z: 34 }, { x: 12, z: 36 },
     ],
     vehicleSpawns: [
       { ...spot(inAlley(4, 0)), rotY: TILT + E, kind: 'tricimoto' },
       { x: X20, z: 16, rotY: Math.PI, kind: 'tricimoto' },
       { x: X19, z: -44, rotY: 0, kind: 'tricimoto' },
-      { x: X19 + 0.5, z: 48, rotY: Math.PI, kind: 'moto' },
+      { x: X19 + 3.2, z: 48, rotY: Math.PI, kind: 'moto' },
       // Una moto por zona: la A también sale rodando
       { x: X20 + 1, z: -16, rotY: 0, kind: 'moto' },
     ],

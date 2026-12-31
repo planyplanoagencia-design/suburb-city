@@ -4,7 +4,7 @@ import {
   FaceStyleId,
   GlassesStyleId,
   HairStyleId,
-  JerseyId,
+  OutfitId,
   PackStyleId,
   ThrowableType,
   WeaponDef,
@@ -103,6 +103,23 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoil: 0.055,
     color: '#22c55e',
   },
+  rompelatas: {
+    id: 'rompelatas',
+    name: 'Rompelatas',
+    category: 'RL',
+    damage: 0, // nunca lastima a una persona
+    headshotDamage: 0,
+    fireRate: 0.8,
+    magSize: 1,
+    pellets: 0,
+    spread: 0,
+    range: 110,
+    adsFov: 42,
+    reloadTime: 2.4,
+    falloff: 110,
+    recoil: 0.05,
+    color: '#ff8a1f',
+  },
 };
 
 export const THROWABLES: Record<ThrowableType, { icon: string; name: string; max: number }> = {
@@ -122,18 +139,23 @@ export const ARMOR = [
   { name: 'Chaleco Nv.3', max: 100, absorb: 0.7, color: '#facc15' },
 ] as const;
 
+/** Colores propios de los chicos. Ni rojo ni verde: esos dicen quién es rival y quién aliado de la computadora */
+export const TEAM_COLORS = ['#facc15', '#38bdf8', '#f472b6', '#fb923c', '#a855f7', '#f8fafc', '#3b6cff', '#b08968'];
+export const ALLY_COLOR = '#22c55e';
+export const RIVAL_COLOR = '#ef4444';
+
 export const BOT_PROFILES: CharacterAppearance[] = [
-  { name: 'Santi_20', jersey: 'celeste10', hair: 'fade', build: 'normal', glasses: 'none', skin: '#d6a17c', pants: '#eab308', shoes: '#111827', pack: 'drone_pack' },
-  { name: 'Camila_GYE', jersey: 'vino', hair: 'long_wavy', build: 'compact', glasses: 'pink', skin: '#d6a17c', pants: '#1d4ed8', shoes: '#f472b6', pack: 'drone_pack' },
-  { name: 'Mateo_EC', jersey: 'amarillo_negro', hair: 'taper', build: 'tall', glasses: 'none', skin: '#bc835a', pants: '#1e293b', shoes: '#111827', pack: 'tactical_bag' },
-  { name: 'Leo_Chambers', jersey: 'rojinegro', hair: 'blonde', build: 'compact', glasses: 'none', skin: '#e8be9e', pants: '#1e293b', shoes: '#ef4444', pack: 'drone_pack' },
-  { name: 'Vale_Suburbio', jersey: 'fucsia', hair: 'ponytail', build: 'normal', glasses: 'cyan', skin: '#bc835a', pants: '#1e293b', shoes: '#f8fafc', pack: 'drone_pack' },
-  { name: 'Dilan_19', jersey: 'marino', hair: 'curly', build: 'normal', glasses: 'none', skin: '#99633e', pants: '#365314', shoes: '#111827', pack: 'tactical_bag' },
-  { name: 'Sofi_Estero', jersey: 'lila', hair: 'pigtails', build: 'compact', glasses: 'pink', skin: '#e8be9e', pants: '#be185d', shoes: '#f8fafc', pack: 'drone_pack' },
-  { name: 'Cris_GYE', jersey: 'blanca', hair: 'fade', build: 'normal', glasses: 'dark', skin: '#bc835a', pants: '#365314', shoes: '#facc15', pack: 'tactical_bag' },
-  { name: 'Kevin_La20', jersey: 'azulgrana', hair: 'bangs', build: 'normal', glasses: 'none', skin: '#d6a17c', pants: '#1e293b', shoes: '#ef4444', pack: 'drone_pack' },
-  { name: 'Jostin_Sur', jersey: 'mostaza_rayas', hair: 'cap', build: 'compact', glasses: 'none', skin: '#99633e', pants: '#78716c', shoes: '#111827', pack: 'tactical_bag' },
-  { name: 'Majo_20', jersey: 'celeste10', hair: 'long_wavy', build: 'normal', glasses: 'none', skin: '#d6a17c', pants: '#1e293b', shoes: '#f472b6', pack: 'drone_pack' },
+  { name: 'Santi_20', outfit: 'militar', tone: 0, color: RIVAL_COLOR, hair: 'fade', build: 'normal', glasses: 'none', skin: '#d6a17c', pack: 'drone_pack' },
+  { name: 'Camila_GYE', outfit: 'malandro', tone: 1, color: RIVAL_COLOR, hair: 'long_wavy', build: 'compact', glasses: 'pink', skin: '#d6a17c', pack: 'drone_pack' },
+  { name: 'Mateo_EC', outfit: 'militar', tone: 2, color: RIVAL_COLOR, hair: 'taper', build: 'tall', glasses: 'none', skin: '#bc835a', pack: 'tactical_bag' },
+  { name: 'Leo_Chambers', outfit: 'malandro', tone: 0, color: RIVAL_COLOR, hair: 'blonde', build: 'compact', glasses: 'none', skin: '#e8be9e', pack: 'drone_pack' },
+  { name: 'Vale_Suburbio', outfit: 'militar', tone: 3, color: RIVAL_COLOR, hair: 'ponytail', build: 'normal', glasses: 'cyan', skin: '#bc835a', pack: 'drone_pack' },
+  { name: 'Dilan_19', outfit: 'malandro', tone: 2, color: RIVAL_COLOR, hair: 'curly', build: 'normal', glasses: 'none', skin: '#99633e', pack: 'tactical_bag' },
+  { name: 'Sofi_Estero', outfit: 'militar', tone: 1, color: RIVAL_COLOR, hair: 'pigtails', build: 'compact', glasses: 'pink', skin: '#e8be9e', pack: 'drone_pack' },
+  { name: 'Cris_GYE', outfit: 'malandro', tone: 0, color: RIVAL_COLOR, hair: 'fade', build: 'normal', glasses: 'dark', skin: '#bc835a', pack: 'tactical_bag' },
+  { name: 'Kevin_La20', outfit: 'militar', tone: 0, color: RIVAL_COLOR, hair: 'bangs', build: 'normal', glasses: 'none', skin: '#d6a17c', pack: 'drone_pack' },
+  { name: 'Jostin_Sur', outfit: 'malandro', tone: 3, color: RIVAL_COLOR, hair: 'cap', build: 'compact', glasses: 'none', skin: '#99633e', pack: 'tactical_bag' },
+  { name: 'Majo_20', outfit: 'militar', tone: 2, color: RIVAL_COLOR, hair: 'long_wavy', build: 'normal', glasses: 'none', skin: '#d6a17c', pack: 'drone_pack' },
 ];
 
 export interface SwatchOption<T extends string> {
@@ -143,25 +165,28 @@ export interface SwatchOption<T extends string> {
   accent?: string;
 }
 
-export const JERSEY_OPTIONS: SwatchOption<JerseyId>[] = [
-  { id: 'celeste10', label: 'Celeste #10', color: '#38bdf8', accent: '#ffffff' },
-  { id: 'azulgrana', label: 'Azul y Rojo', color: '#dc2626', accent: '#1d4ed8' },
-  { id: 'rojinegro', label: 'Rayas Rojo/Negro', color: '#ef4444', accent: '#111827' },
-  { id: 'blanca', label: 'Blanca Barrio', color: '#f8fafc', accent: '#b91c1c' },
-  { id: 'marino', label: 'Azul Marino', color: '#1e3a8a', accent: '#7f1d1d' },
-  { id: 'amarillo_negro', label: 'Amarillo y Negro', color: '#eab308', accent: '#111827' },
-  { id: 'mostaza_rayas', label: 'Mostaza Rayas', color: '#ca8a04', accent: '#854d0e' },
-  { id: 'vino', label: 'Vino Urbana', color: '#9f1239', accent: '#fda4af' },
-  { id: 'fucsia', label: 'Fucsia Deportiva', color: '#ec4899', accent: '#f8fafc' },
-  { id: 'lila', label: 'Lila Barrio', color: '#a855f7', accent: '#f5d0fe' },
-  { id: 'tactico', label: 'Arquero', color: '#a3e635', accent: '#14532d' },
-];
+export const TONE_OPTIONS: Record<OutfitId, SwatchOption<string>[]> = {
+  militar: [
+    { id: '0', label: 'Selva', color: '#66703f', accent: '#3f4a2a' },
+    { id: '1', label: 'Desierto', color: '#b39b6d', accent: '#8c7449' },
+    { id: '2', label: 'Ciudad', color: '#7d858b', accent: '#585f66' },
+    { id: '3', label: 'Noche', color: '#3d4a5c', accent: '#1b222d' },
+  ],
+  malandro: [
+    { id: '0', label: 'Azul noche', color: '#262b40' },
+    { id: '1', label: 'Negro', color: '#25262a' },
+    { id: '2', label: 'Gris', color: '#5a606b' },
+    { id: '3', label: 'Arena', color: '#8a7a62' },
+  ],
+};
+
+export const COLOR_OPTIONS: SwatchOption<string>[] = ['Amarillo', 'Celeste', 'Rosado', 'Naranja', 'Morado', 'Blanco', 'Azul', 'Café'].map((label, i) => ({
+  id: TEAM_COLORS[i], label, color: TEAM_COLORS[i],
+}));
 
 export const HAIR_OPTIONS: SwatchOption<HairStyleId>[] = [
-  { id: 'fade', label: 'Fade Corto', color: '#1a1a1a' },
-  { id: 'taper', label: 'Corte Taper Cuadrado', color: '#0f172a', accent: '#475569' },
+  { id: 'fade', label: 'Corto', color: '#1a1a1a' },
   { id: 'curly', label: 'Rizado', color: '#1f1916' },
-  { id: 'blonde', label: 'Rubio Dorado', color: '#d97706' },
   { id: 'bangs', label: 'Lacio Fleco', color: '#111827' },
   { id: 'cap', label: 'Gorra', color: '#0f172a', accent: '#38bdf8' },
   { id: 'long_wavy', label: 'Largo Suelto', color: '#291d18', accent: '#ec4899' },
@@ -190,26 +215,9 @@ export const SKIN_OPTIONS: SwatchOption<string>[] = [
   { id: '#6f4528', label: 'Oscuro', color: '#6f4528' },
 ];
 
-export const PANTS_OPTIONS: SwatchOption<string>[] = [
-  { id: '#365314', label: 'Oliva', color: '#365314' },
-  { id: '#1e293b', label: 'Negro', color: '#1e293b' },
-  { id: '#eab308', label: 'Amarillo', color: '#eab308' },
-  { id: '#1d4ed8', label: 'Azul', color: '#1d4ed8' },
-  { id: '#be185d', label: 'Rosado', color: '#be185d' },
-  { id: '#78716c', label: 'Gris', color: '#78716c' },
-];
-
-export const SHOES_OPTIONS: SwatchOption<string>[] = [
-  { id: '#ef4444', label: 'Rojo', color: '#ef4444' },
-  { id: '#111827', label: 'Negro', color: '#111827' },
-  { id: '#f8fafc', label: 'Blanco', color: '#f8fafc' },
-  { id: '#f472b6', label: 'Rosado', color: '#f472b6' },
-  { id: '#facc15', label: 'Amarillo', color: '#facc15' },
-];
-
 export const PACK_OPTIONS: SwatchOption<PackStyleId>[] = [
-  { id: 'drone_pack', label: 'Mochila Dron', color: '#38bdf8' },
-  { id: 'tactical_bag', label: 'Mochila Táctica', color: '#4b5563' },
+  { id: 'drone_pack', label: 'Mochila Pequeña', color: '#38bdf8' },
+  { id: 'tactical_bag', label: 'Mochila Grande', color: '#4b5563' },
   { id: 'none', label: 'Sin Mochila', color: '#94a3b8' },
 ];
 
@@ -230,126 +238,20 @@ export const HAIR_COLOR_OPTIONS: SwatchOption<string>[] = [
   { id: '#e2e8f0', label: 'Plateado', color: '#e2e8f0' },
 ];
 
-export interface CharacterPreset {
-  id: string;
-  label: string;
-  tag: string;
-  data: Omit<CharacterAppearance, 'name'>;
-}
-
 export const DEFAULT_APPEARANCE: CharacterAppearance = {
   /** Un número por celular: quien no cambia su apodo también se distingue en la sala */
   name: `Jugador_${1000 + Math.floor(Math.random() * 9000)}`,
-  jersey: 'azulgrana',
+  outfit: 'militar',
+  tone: 0,
+  color: TEAM_COLORS[Math.floor(Math.random() * TEAM_COLORS.length)],
   hair: 'bangs',
   hairColor: '#18181b',
-  face: 'sonrisa',
+  face: 'serio',
   build: 'normal',
   glasses: 'none',
   skin: '#d6a17c',
-  pants: '#1e293b',
-  shoes: '#ef4444',
   pack: 'drone_pack',
 };
-
-export const PRESET_BOY: Omit<CharacterAppearance, 'name'> = {
-  jersey: 'amarillo_negro',
-  hair: 'taper',
-  hairColor: '#18181b',
-  face: 'serio',
-  build: 'tall',
-  glasses: 'none',
-  skin: '#bc835a',
-  pants: '#1e293b',
-  shoes: '#111827',
-  pack: 'drone_pack',
-};
-
-export const PRESET_GIRL: Omit<CharacterAppearance, 'name'> = {
-  jersey: 'vino',
-  hair: 'long_wavy',
-  hairColor: '#452617',
-  face: 'sonrisa',
-  build: 'compact',
-  glasses: 'pink',
-  skin: '#d6a17c',
-  pants: '#1d4ed8',
-  shoes: '#f472b6',
-  pack: 'drone_pack',
-};
-
-export const BARRIO_PRESETS: CharacterPreset[] = [
-  { id: 'boy', label: 'Chico 20', tag: 'BARRIO', data: PRESET_BOY },
-  { id: 'girl', label: 'Chica GYE', tag: 'BARRIO', data: PRESET_GIRL },
-  {
-    id: 'el10',
-    label: 'El 10',
-    tag: 'CRACK',
-    data: {
-      jersey: 'celeste10',
-      hair: 'fade',
-      hairColor: '#d97706',
-      face: 'estrella',
-      build: 'normal',
-      glasses: 'cyan',
-      skin: '#d6a17c',
-      pants: '#eab308',
-      shoes: '#f8fafc',
-      pack: 'drone_pack',
-    },
-  },
-  {
-    id: 'tactico',
-    label: 'Pro Chambers',
-    tag: 'ÉLITE',
-    data: {
-      jersey: 'tactico',
-      hair: 'cap',
-      hairColor: '#18181b',
-      face: 'serio',
-      build: 'tall',
-      glasses: 'dark',
-      skin: '#99633e',
-      pants: '#365314',
-      shoes: '#111827',
-      pack: 'tactical_bag',
-    },
-  },
-  {
-    id: 'neon',
-    label: 'Estrella Neón',
-    tag: 'PRO',
-    data: {
-      jersey: 'fucsia',
-      hair: 'ponytail',
-      hairColor: '#db2777',
-      face: 'guino',
-      build: 'normal',
-      glasses: 'pink',
-      skin: '#e8be9e',
-      pants: '#1e293b',
-      shoes: '#facc15',
-      pack: 'drone_pack',
-    },
-  },
-  {
-    id: 'callejon',
-    label: 'Leyenda 19',
-    tag: 'URBANO',
-    data: {
-      jersey: 'rojinegro',
-      hair: 'curly',
-      hairColor: '#dc2626',
-      face: 'guino',
-      build: 'compact',
-      glasses: 'dark',
-      skin: '#bc835a',
-      pants: '#1e293b',
-      shoes: '#ef4444',
-      pack: 'tactical_bag',
-    },
-  },
-];
 
 export const STORAGE_KEY_APPEARANCE = 'suburb_city_appearance_v1';
 export const STORAGE_KEY_WARDROBE = 'suburb_city_wardrobe_v1';

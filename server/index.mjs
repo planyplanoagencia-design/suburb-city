@@ -7,10 +7,10 @@ const PORT = Number(process.env.PORT || 8080);
 const hub = new Hub();
 const wss = new WebSocketServer({ port: PORT, maxPayload: 4096 });
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
   const conn = hub.connect((text) => {
     if (ws.readyState === 1) ws.send(text);
-  });
+  }, req.socket.remoteAddress);
   if (!conn) return ws.close();
   ws.on('message', (raw) => hub.receive(conn, raw.toString()));
   ws.on('close', () => hub.disconnect(conn));

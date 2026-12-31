@@ -62,6 +62,8 @@ export class HudUI {
   private readonly slot1El = document.getElementById('weapon-slot-1')!;
   private readonly medkitCountEl = document.getElementById('hud-medkit-count')!;
   private readonly glooCountEl = document.getElementById('hud-gloo-count')!;
+  private readonly tbtnHealEl = document.getElementById('tbtn-heal')!;
+  private readonly tbtnSwapEl = document.getElementById('tbtn-swap')!;
   private readonly tbtnGlooEl = document.getElementById('tbtn-gloo')!;
   private readonly throwIconEl = document.getElementById('hud-throw-icon')!;
   private readonly throwCountEl = document.getElementById('hud-throw-count')!;
@@ -80,7 +82,7 @@ export class HudUI {
 
   private toastTimer = 0;
   /** Puntaje del equipo en partida compartida; null si se juega en local */
-  public teamScore: number | null = null;
+  public teamScore: number | string | null = null;
   private hitmarkerTimer = 0;
   private damageFlashTimer = 0;
   private killFeed: KillFeedEntry[] = [];
@@ -180,9 +182,12 @@ export class HudUI {
     glooUsed: number,
     droveVehicle: boolean,
     durationSec: number,
+    title = '',
   ): void {
-    this.victoryTitleEl.textContent = victory ? '¡BOOYAH EN GUAYAQUIL!' : 'FIN DE LA RONDA';
-    this.victorySubEl.textContent = victory
+    this.victoryTitleEl.textContent = title || (victory ? '¡BOOYAH EN GUAYAQUIL!' : 'FIN DE LA RONDA');
+    this.victorySubEl.textContent = title
+      ? victory ? 'Tu bando quedó en pie.' : '¡Pidan la revancha!'
+      : victory
       ? 'Dominaste La 20 y Chambers como un profesional.'
       : 'Buen intento en el Suburbio. ¡Lánzate de nuevo!';
     this.victoryStatsEl.innerHTML = `
@@ -265,15 +270,18 @@ export class HudUI {
     this.slot0El.classList.toggle('active', inv.activeSlot === 0);
     setHtml(
       this.slot0El,
-      `<div class="weapon-name">[1] ${s0.def.name}</div><div class="ammo-count">${s0.magAmmo} / ${inv.reserveAmmo}</div>`,
+      `<div class="weapon-name">[1] ${s0.def.name}</div><div class="ammo-count">${s0.magAmmo} / ${s0.spare ?? inv.reserveAmmo}</div>`,
     );
 
     this.slot1El.classList.toggle('active', inv.activeSlot === 1);
     setHtml(this.slot1El, s1
-      ? `<div class="weapon-name">[2] ${s1.def.name}</div><div class="ammo-count">${s1.magAmmo} / ${inv.reserveAmmo}</div>`
+      ? `<div class="weapon-name">[2] ${s1.def.name}</div><div class="ammo-count">${s1.magAmmo} / ${s1.spare ?? inv.reserveAmmo}</div>`
       : `<div class="weapon-name">[2] VACÍO</div><div class="ammo-count">—</div>`);
 
     this.medkitCountEl.textContent = String(inv.medkits);
+    this.tbtnHealEl.dataset.n = String(inv.medkits);
+    this.tbtnHealEl.classList.toggle('urgent', vitals.hp < 45 && inv.medkits > 0);
+    this.tbtnSwapEl.classList.toggle('cooling', !inv.slots[inv.activeSlot === 0 ? 1 : 0]);
     this.glooCountEl.textContent = String(inv.glooWalls);
     this.tbtnGlooEl.dataset.n = String(inv.glooWalls);
     const tIcon = THROWABLES[inv.activeThrowable].icon;
@@ -302,7 +310,7 @@ export class HudUI {
     // Contadores estilo Free Fire: VIVOS / BAJAS / FPS
     this.aliveEl.textContent = `VIVOS: ${aliveCount}`;
     this.killsEl.textContent =
-      this.teamScore === null ? `BAJAS: ${kills}` : `BAJAS: ${kills} • EQUIPO: ${this.teamScore}`;
+      this.teamScore === null ? `BAJAS: ${kills}` : typeof this.teamScore === 'string' ? `BAJAS: ${kills} • ${this.teamScore}` : `BAJAS: ${kills} • EQUIPO: ${this.teamScore}`;
     this.fpsEl.textContent = `${Math.round(fps)} FPS`;
 
     // Escuadra (jugador + humanos online + aliados del barrio)
@@ -311,7 +319,7 @@ export class HudUI {
     ];
     for (const rp of remotes.values()) {
       squadItems.push(
-        `<div class="squad-row online"><span>🌐 ${esc(rp.name)}</span><strong>${Math.round(rp.hp)} HP</strong></div>`,
+        `<div class="squad-row online"><span><i class="own-dot" style="background:${rp.appearance.color}"></i>${esc(rp.name)}</span><strong>${rp.down ? 'HERIDO' : `${Math.round(rp.hp)} HP`}</strong></div>`,
       );
     }
     for (const ally of allyBots) {

@@ -1,4 +1,4 @@
-import { CharacterAppearance, ClientToServerMessage, GameMode, RemotePlayerState } from '../types/game';
+import { CharacterAppearance, ClientToServerMessage, GameMode, OutfitId, RemotePlayerState } from '../types/game';
 
 export interface MultiplayerCallbacks {
   onStatusChange: (connected: boolean, label: string) => void;
@@ -15,29 +15,49 @@ export interface MultiplayerCallbacks {
 }
 
 /** Subir este número al cambiar botín, armas, mapa o mensajes: solo juegan juntos los de la misma versión */
-const NET_VERSION = 4;
+const NET_VERSION = 7;
 
 export type RoomReply =
   | { type: 'room_created'; code: string }
   | { type: 'room_ok'; code: string }
-  | { type: 'room_wait'; code: string; playing: number; boss: string; names: string[] }
+  | { type: 'room_wait'; code: string; playing: number; boss: string; vs: boolean; names: string[]; sides: OutfitId[]; ids: string[] }
+  /** Sacaron a alguien y la sala cambió de código */
+  | { type: 'room_moved'; code: string }
   | { type: 'room_start' }
-  | { type: 'room_error'; reason: 'missing' | 'full' | 'version' | 'wait' | 'busy' };
+  | { type: 'room_error'; reason: 'missing' | 'full' | 'version' | 'wait' | 'busy' | 'out' | 'closed' | 'kicked' };
 
 export type MatchMessage = { type: string; [key: string]: any };
 const OFFLINE_LABEL = 'Juegas con bots';
-const ROOM_TYPES = new Set(['room_created', 'room_ok', 'room_wait', 'room_start', 'room_error']);
-const MATCH_TYPES = new Set(['match', 'host', 'bots', 'bot_shot', 'bot_hp', 'shot', 'throw', 'objective', 'gloo', 'gloo_hit', 'loot', 'veh', 'veh_taken']);
+const ROOM_TYPES = new Set(['room_created', 'room_ok', 'room_wait', 'room_start', 'room_moved', 'room_error']);
+const MATCH_TYPES = new Set(['match', 'host', 'bots', 'bot_shot', 'bot_hp', 'shot', 'throw', 'objective', 'gloo', 'gloo_hit', 'loot', 'veh', 'veh_taken', 'wreck', 'zomb', 'zhit', 'call', 'vs_hit', 'vs_down', 'vs_end']);
 
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private connected = false;
-  private cloudMode = false;
-  private probing = false;
   private localId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  /** Color propio en esta sala: el servidor lo cambia si otro ya lo llevaba */
+  public color = '';
+  /** Lo da la sala al empezar: con él se vuelve a entrar si se corta la señal o se recarga la página */
+  private get pass(): string {
+    try {
+      return sessionStorage.getItem('sala_pase') ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  private set pass(v: string) {
+    try {
+      sessionStorage.setItem('sala_pase', v);
+    } catch {
+      // Sin almacenamiento solo se pierde el volver a entrar
+    }
+  }
+
+  /** Esta partida es contra amigos: militares contra malandros */
+  public versus = false;
   private remotePlayers = new Map<string, RemotePlayerState>();
   private lastSendAt = 0;
-  private cloudInFlight = false;
   private pendingJoin: { roomCode: string; mode: GameMode; appearance: CharacterAppearance; difficulty?: string } | null = null;
   /** Todo lo que pasa en 100 ms viaja en un solo mensaje: gasta menos datos y menos plan gratis */
   private outbox: Array<ClientToServerMessage | MatchMessage> = [];
@@ -53,11 +73,8 @@ export class MultiplayerClient {
     const isHttps = window.location.protocol === 'https:';
     const host = window.location.hostname || 'localhost';
 
-    // Web HTTPS sin WS dedicado: hay salas en la nube solo si /api/room contesta
-    if (isHttps && !envUrl) {
-      void this.probeCloud();
-      return;
-    }
+    // Web sin servidor de salas: se juega con bots
+    if (isHttps && !envUrl) return this.callbacks.onStatusChange(false, OFFLINE_LABEL);
 
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
@@ -80,7 +97,7 @@ export class MultiplayerClient {
       this.outbox.length = 0;
       this.callbacks.onOnlineAvailable(true);
       this.callbacks.onStatusChange(true, 'Online conectado');
-      if (this.pendingJoin) this.send({ type: 'join', v: NET_VERSION, ...this.pendingJoin });
+      if (this.pendingJoin) this.send({ type: 'join', v: NET_VERSION, pass: this.pass, ...this.pendingJoin });
     };
 
     this.ws.onmessage = (event) => {
@@ -98,13 +115,16 @@ export class MultiplayerClient {
         }
       } else if (msg.type === 'rejoin') {
         // El servidor lo sacó por estar mucho rato sin señal
-        if (this.pendingJoin) this.send({ type: 'join', v: NET_VERSION, ...this.pendingJoin });
+        if (this.pendingJoin) this.send({ type: 'join', v: NET_VERSION, pass: this.pass, ...this.pendingJoin });
       } else if (ROOM_TYPES.has(msg.type)) {
         // Sala privada llena o borrada: no insistir en entrar al reconectar
         if (msg.type === 'room_error') this.pendingJoin = null;
+        if (msg.type === 'room_start') this.pass = msg.pass;
         this.callbacks.onRoomReply(msg);
       } else if (msg.type === 'room_snapshot' && Array.isArray(msg.players)) {
         this.remotePlayers.clear();
+        this.versus = Boolean(msg.vs);
+        this.color = typeof msg.color === 'string' ? msg.color : '';
         for (const p of msg.players) {
           this.remotePlayers.set(p.id, { ...p, lastSeen: performance.now() });
         }
@@ -125,6 +145,7 @@ export class MultiplayerClient {
           existing.parachuting = (flags & 1) !== 0;
           existing.crouching = (flags & 2) !== 0;
           existing.moving = (flags & 4) !== 0;
+          existing.down = (flags & 8) !== 0;
           existing.hp = hp;
           existing.score = score;
           existing.arm = arm;
@@ -163,26 +184,6 @@ export class MultiplayerClient {
     };
   }
 
-  /** Una web estática (GitHub Pages) no contesta JSON aquí: se juega con bots, sin prometer online */
-  private async probeCloud(): Promise<void> {
-    if (this.probing) return;
-    this.probing = true;
-    this.callbacks.onStatusChange(false, OFFLINE_LABEL);
-    let ok = false;
-    try {
-      const data = await (await fetch('/api/room')).json();
-      ok = typeof data?.ok === 'boolean';
-    } catch {
-      ok = false;
-    }
-    this.probing = false;
-    if (!ok) return;
-    this.cloudMode = true;
-    this.connected = true;
-    this.callbacks.onOnlineAvailable(true);
-    this.callbacks.onStatusChange(true, 'Online listo para conectar');
-  }
-
   public joinRoom(roomCode: string, mode: GameMode, appearance: CharacterAppearance, difficulty?: string): void {
     // Solo es solo: sin sala ni consumo de datos
     if (mode === 'solo') {
@@ -190,118 +191,39 @@ export class MultiplayerClient {
       this.callbacks.onStatusChange(false, 'Partida en solitario');
       return;
     }
+    this.versus = false; // lo confirma la sala
     this.pendingJoin = { roomCode, mode, appearance, difficulty };
     this.lastSendAt = -1e9;
-    if (this.cloudMode) {
-      this.callbacks.onStatusChange(false, `Conectando a la sala ${roomCode}...`);
-      return;
-    }
     if (!this.connected) {
       this.connect();
       return;
     }
-    this.send({ type: 'join', v: NET_VERSION, ...this.pendingJoin });
+    this.send({ type: 'join', v: NET_VERSION, pass: this.pass, ...this.pendingJoin });
   }
 
   /** Pedidos de sala privada desde el lobby. false si no hay conexión */
-  public askRoom(type: 'create_room' | 'check_room' | 'start_room' | 'leave_room', data: object = {}): boolean {
-    if (!this.connected || this.cloudMode || this.pendingJoin) return false;
-    this.send({ type, v: NET_VERSION, ...data });
+  public askRoom(type: 'create_room' | 'check_room' | 'start_room' | 'set_room' | 'kick' | 'leave_room', data: object = {}): boolean {
+    if (!this.connected || this.pendingJoin) return false;
+    this.send({ type, v: NET_VERSION, pass: this.pass, ...data });
     return true;
   }
 
   public leaveRoom(): void {
-    if (this.cloudMode && this.pendingJoin) {
-      fetch('/api/room', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'leave',
-          roomCode: this.pendingJoin.roomCode,
-          player: { id: this.localId },
-        }),
-      }).catch(() => {});
-    }
-    if (!this.cloudMode && this.pendingJoin) this.send({ type: 'leave' });
+    if (this.pendingJoin) this.send({ type: 'leave' });
     this.pendingJoin = null;
+    this.versus = false;
     this.remotePlayers.clear();
     this.callbacks.onPlayersChanged(this.remotePlayers);
   }
 
   /** Envía un suceso de la partida compartida (disparo, objetivo, rivales...) */
   public sendMatch(msg: MatchMessage): void {
-    if (this.connected && !this.cloudMode && this.pendingJoin) this.send(msg);
+    if (this.connected && this.pendingJoin) this.send(msg);
   }
 
   public sendState(state: Omit<Extract<ClientToServerMessage, { type: 'state' }>, 'type'>): void {
     if (!this.connected) return;
     const now = performance.now();
-
-    if (this.cloudMode) {
-      // Netlify cobra por cada consulta: con la sala vacía se pregunta mucho menos
-      const wait = this.remotePlayers.size > 0 ? 1500 : 5000;
-      if (document.hidden || !this.pendingJoin || this.cloudInFlight || now - this.lastSendAt < wait) return;
-      this.lastSendAt = now;
-      this.cloudInFlight = true;
-      fetch('/api/room', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'sync',
-          roomCode: this.pendingJoin.roomCode,
-          player: {
-            id: this.localId,
-            name: this.pendingJoin.appearance.name,
-            mode: this.pendingJoin.mode,
-            appearance: this.pendingJoin.appearance,
-            ...state,
-          },
-        }),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!data || !Array.isArray(data.players)) {
-            this.callbacks.onStatusChange(false, 'Sin conexión • Juegas solo');
-            return;
-          }
-          if (!this.pendingJoin) return; // salió de la sala mientras llegaba la respuesta
-          this.callbacks.onStatusChange(true, `Online básico • Sala ${data.roomCode}`);
-          const seen = new Set<string>();
-          let changed = false;
-          for (const p of data.players) {
-            seen.add(p.id);
-            const existing = this.remotePlayers.get(p.id);
-            if (!existing) {
-              this.remotePlayers.set(p.id, { ...p, lastSeen: performance.now() });
-              changed = true;
-              this.callbacks.onMissionEvent(p.name || 'Jugador', 'se conectó a la sala');
-            } else {
-              existing.x = p.x;
-              existing.y = p.y;
-              existing.z = p.z;
-              existing.rotY = p.rotY;
-              existing.parachuting = p.parachuting;
-              existing.crouching = p.crouching;
-              existing.moving = p.moving;
-              existing.hp = p.hp;
-              existing.score = p.score;
-              existing.lastSeen = performance.now();
-            }
-          }
-          for (const id of Array.from(this.remotePlayers.keys())) {
-            if (!seen.has(id)) {
-              this.remotePlayers.delete(id);
-              changed = true;
-            }
-          }
-          if (changed) this.callbacks.onPlayersChanged(this.remotePlayers);
-        })
-        .catch(() => {})
-        .finally(() => {
-          this.cloudInFlight = false;
-        });
-      return;
-    }
 
     if (!this.pendingJoin || now - this.lastSendAt < 100) return;
     this.lastSendAt = now;
@@ -314,7 +236,7 @@ export class MultiplayerClient {
   }
 
   public sendMissionEvent(text: string): void {
-    if (!this.connected || this.cloudMode) return;
+    if (!this.connected) return;
     this.send({ type: 'mission_event', text });
   }
 

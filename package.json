@@ -20,6 +20,7 @@
   "devDependencies": {
     "@types/three": "^0.170.0",
     "@types/ws": "^8.5.13",
+    "terser": "^5.51.4",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"
   }
