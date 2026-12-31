@@ -216,10 +216,13 @@ const RECIPES = {
   venda: () => make(0.7, (w) => {
     for (const t of [0, 0.17, 0.36]) hiss(w, t, 0.7, 0.04, 6000, 2600, 1100, 0.03);
   }),
-  hielo: () => make(0.6, (w) => {
-    hiss(w, 0, 0.7, 0.07, 6500, 900, 300, 0.03);
-    for (let i = 0; i < 9; i++) ring(w, 0.02 + Math.random() * 0.2, 0.18, [1900 + Math.random() * 2600], 0.03);
-    thump(w, 0.12, 0.7, 90, 0.05);
+  /** Plancha de zinc que se planta o se cae: golpe y tembleque */
+  lata: () => make(0.9, (w) => {
+    thump(w, 0, 0.6, 110, 0.03);
+    for (let i = 0; i < 4; i++) {
+      hiss(w, i * 0.07, 0.5 / (i + 1), 0.02, 5000, 700);
+      ring(w, i * 0.07, 0.5 / (i + 1), [148, 233, 371, 612, 987, 1530], 0.16);
+    }
   }),
   // Hacheros
   grunido: () => make(1.7, (w) => {
@@ -473,8 +476,8 @@ class SoundFXManager {
 
   // ===== Acciones =====
 
-  public playGlooWall(): void {
-    this.play('hielo', 0.4);
+  public playGlooWall(at?: Point): void {
+    this.play('lata', 0.45, at);
   }
 
   public playLoot(): void {

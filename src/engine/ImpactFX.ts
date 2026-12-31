@@ -27,12 +27,12 @@ const PAINT_PALETTE: readonly number[] = [0xec4899, 0xfacc15, 0x22c55e, 0xa855f7
 const FIRE_PALETTE: readonly number[] = [0xffd34d, 0xff9a1f, 0xff6a1f, 0x57534e, 0x292524];
 const WATER_PALETTE: readonly number[] = [0x38bdf8, 0x0ea5e9, 0x7dd3fc, 0xe0f2fe];
 const PLAYER_SPARK_PALETTE: readonly number[] = [0xfacc15, 0x38bdf8, 0xf472b6, 0x4ade80];
-const GLOO_SPARK_PALETTE: readonly number[] = [0x22d3ee, 0x67e8f9, 0xfef08a];
+const GLOO_SPARK_PALETTE: readonly number[] = [0xfff7d6, 0xffc24d, 0xcbd5e1];
 const WORLD_SPARK_PALETTE: readonly number[] = [0xe2e8f0, 0x94a3b8, 0xfbbf24];
 
 /**
  * Sistema de partículas en 1 solo Draw Call (`InstancedMesh`, máx. 180 partículas).
- * Chispas coloridas aptas para niños (cero sangre), fogonazos, escudo Gloo y explosiones de globos/pintura/humo.
+ * Chispas coloridas aptas para niños (cero sangre), fogonazos, muro de zinc y explosiones de globos/pintura/humo.
  */
 export class ImpactFX {
   public readonly group = new THREE.Group();

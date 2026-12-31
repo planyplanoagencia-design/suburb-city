@@ -62,7 +62,7 @@ export function rayWorld(
   return best;
 }
 
-/** ¿Hay una pared, un auto o una Pared Gloo entre dos puntos? El agua no tapa. */
+/** ¿Hay una pared, un auto o un muro de zinc entre dos puntos? El agua no tapa. */
 export function lineBlocked(
   a: { x: number; y: number; z: number },
   b: { x: number; y: number; z: number },

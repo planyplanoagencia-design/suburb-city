@@ -473,11 +473,11 @@ const ITEMS: Record<ItemKind, (level: number) => void> = {
       post(STEEL, 26, 180, 225, 0, z);
     }
   },
-  // Muro de hielo en miniatura
+  // Muro de zinc en miniatura
   gloo() {
-    cut(METAL + 0x7fd4f0, 70, [-290, -190, 290, -190, 270, 200, 120, 260, -120, 260, -270, 200], 0, 26);
-    for (const y of [-60, 80]) bar(0xe6f9ff, 76, -276, 276, y - 8, y + 8);
-    for (const [z, y] of [[-100, -180], [90, -180], [0, -52], [-140, 88], [130, 88]]) bar(0xe6f9ff, 76, z, z + 16, y, y + 120);
+    cut(METAL + 0xaab3b9, 20, [-290, -210, 290, -210, 290, 230, -290, 230]);
+    for (let z = -290; z < 270; z += 90) bar(METAL + 0xd5dadd, 42, z, z + 40, -210, 230);
+    for (const y of [-130, 110]) bar(WOOD, 16, -310, 310, y, y + 50, -50);
   },
   bag() {
     cut(0x7a5a38, 130, [-190, -210, 190, -210, 200, 120, 130, 230, -130, 230, -200, 120], 0, 34);

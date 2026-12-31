@@ -1244,7 +1244,9 @@ export class GameEngine {
     if (this.landingGraceTimer > 0) this.landingGraceTimer -= dt;
 
     // Loot cercano + AUTO-LOOT estilo Free Fire (munición, botiquines, gloo, chaleco, mochila)
-    this.lootSystem.update(dt, this.controller.position.x, this.controller.position.z, this.camera);
+    this.lootSystem.update(dt, this.controller.position.x, this.controller.position.z, this.camera,
+      input.fireHeld || this.controller.isAiming ||
+      Boolean(this.botManager.findAimAssistTarget(this.camera, 0.35, this.mapData.colliders, this.isSmokeBetweenBound)));
     const nearestLoot =
       !airDropping && !this.controller.droneMode && !veh
         ? this.lootSystem.getNearestAvailable(
@@ -1314,7 +1316,7 @@ export class GameEngine {
       }
     }
 
-    // Desplegar Pared Gloo estilo Free Fire!
+    // Poner un muro de zinc
     if (input.glooPressed && !airDropping && !veh && !this.controller.droneMode) {
       if (this.inv.glooWalls > 0) {
         const { position, yaw } = this.controller;
@@ -1328,9 +1330,9 @@ export class GameEngine {
         this.inv.glooWalls -= 1;
         this.glooUsedCount += 1;
         soundFX.playGlooWall();
-        this.hud.showToast(`¡Pared Gloo desplegada! (Quedan ${this.inv.glooWalls})`, 1.7);
+        this.hud.showToast(`¡Muro de zinc puesto! (Quedan ${this.inv.glooWalls})`, 1.7);
       } else {
-        this.hud.showToast('Sin Paredes Gloo • Recoge cajas celestes en el mapa', 1.7);
+        this.hud.showToast('Sin muros • Recoge planchas de zinc en el mapa', 1.7);
       }
     }
 
@@ -2010,7 +2012,7 @@ export class GameEngine {
 
   /**
    * Daño en área a los rivales: baja del máximo en el centro a `edge` veces el máximo en el borde.
-   * Con `cover`, una pared, un auto o una Pared Gloo de por medio protege.
+   * Con `cover`, una pared, un auto o un muro de zinc de por medio protege.
    */
   private damageArea(
     x: number, y: number, z: number, radius: number, max: number, edge: number, label: string, code: string, cover: boolean,
@@ -2330,6 +2332,7 @@ export class GameEngine {
           if (this.shared) this.net.sendMatch({ type: 'gloo_hit', id: glooId, dmg: w.damage });
         }
         this.impactFX.impact(this.vEnd, 'gloo');
+        soundFX.impact('metal', this.vEnd);
       } else if (hitKind === 'world') {
         this.impactFX.impact(this.vEnd, 'world');
         const tag = melee ? 'wall' : this.combatFX.bulletMark(this.vEnd, this.mapData.colliders, w.category === 'SR');

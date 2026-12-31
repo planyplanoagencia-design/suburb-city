@@ -1,11 +1,31 @@
 import * as THREE from 'three';
 import { BoxCollider } from '../types/game';
 import { disposeTree } from './mergeStatic';
+import { zincTexture } from './BarrioTextures';
+import { soundFX } from './SoundFX';
+
+const RUST = new THREE.Color('#a85c34');
+/** Ancho de cada onda; la textura trae 16 */
+const WAVE = 0.16;
+let tinMap: THREE.Texture | undefined;
+
+/** Plancha de zinc con ondas de verdad, no pintadas */
+function sheet(w: number, h: number): THREE.BufferGeometry {
+  const geo = new THREE.BoxGeometry(w, h, 0.03, Math.round((w / WAVE) * 4));
+  const { position: p, uv } = geo.attributes;
+  for (let i = 0; i < p.count; i++) {
+    const k = p.getX(i) / WAVE;
+    p.setZ(i, p.getZ(i) + Math.cos(k * Math.PI * 2) * 0.035);
+    uv.setXY(i, (k + 0.19) / 16, p.getY(i) / 2.2);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 
 interface GlooWallEntry {
   id: string;
   mesh: THREE.Group;
-  hitMesh: THREE.Mesh;
+  tin: THREE.MeshLambertMaterial;
   collider: BoxCollider;
   hp: number;
   maxHp: number;
@@ -42,37 +62,24 @@ export class GlooWallSystem {
     const id = sharedId ?? `gloo_${this.seq++}`;
     const g = new THREE.Group();
 
-    const shieldMat = new THREE.MeshLambertMaterial({
-      color: '#06b6d4',
-      emissive: '#083344',
-      transparent: true,
-      opacity: 0.9,
-    });
-    const trimMat = new THREE.MeshBasicMaterial({ color: '#facc15' });
-
-    // Panel central + 2 alas anguladas (forma clásica de Pared Gloo de Free Fire)
-    const center = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.15, 0.32), shieldMat);
-    center.position.y = 1.08;
-    center.userData = { glooId: id };
-    g.add(center);
-
-    const wingGeo = new THREE.BoxGeometry(1.15, 2.0, 0.28);
-    const leftWing = new THREE.Mesh(wingGeo, shieldMat);
-    leftWing.position.set(-1.55, 1.0, 0.32);
-    leftWing.rotation.y = 0.45;
-    leftWing.userData = { glooId: id };
-    const rightWing = new THREE.Mesh(wingGeo, shieldMat);
-    rightWing.position.set(1.55, 1.0, 0.32);
-    rightWing.rotation.y = -0.45;
-    rightWing.userData = { glooId: id };
-    g.add(leftWing, rightWing);
-
-    const topTrim = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.1, 0.36), trimMat);
-    topTrim.position.y = 2.16;
-    g.add(topTrim);
+    const tin = new THREE.MeshLambertMaterial({ map: (tinMap ??= zincTexture()) });
+    const wood = new THREE.MeshLambertMaterial({ color: '#8a6240' });
+    const put = (geo: THREE.BufferGeometry, mat: THREE.Material, px: number, py: number, pz: number, turn = 0): void => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(px, py, pz);
+      m.rotation.y = turn;
+      m.userData = { glooId: id };
+      g.add(m);
+    };
+    // Plancha central y dos alas en ángulo, clavadas a una armazón de palos por el lado de quien se cubre
+    put(sheet(2.4, 2.15), tin, 0, 1.08, 0);
+    put(sheet(1.2, 2), tin, -1.55, 1, 0.3, 0.45);
+    put(sheet(1.2, 1.9), tin, 1.55, 0.95, 0.3, -0.45);
+    for (const px of [-0.95, 0.95]) put(new THREE.BoxGeometry(0.1, 2.3, 0.1), wood, px, 1.15, 0.12);
+    for (const py of [0.5, 1.6]) put(new THREE.BoxGeometry(2.2, 0.12, 0.05), wood, 0, py, 0.19);
 
     g.position.set(x, y, z);
-    g.rotation.y = yaw;
+    g.rotation.set(0, yaw, 0, 'YXZ');
     this.group.add(g);
 
     // Collider dinámico aproximado orientado según el eje principal
@@ -90,7 +97,7 @@ export class GlooWallSystem {
     };
     mapColliders.push(collider);
 
-    this.walls.push({ id, mesh: g, hitMesh: center, collider, hp: 220, maxHp: 220 });
+    this.walls.push({ id, mesh: g, tin, collider, hp: 220, maxHp: 220 });
     return id;
   }
 
@@ -124,10 +131,13 @@ export class GlooWallSystem {
       const ci = mapColliders.indexOf(w.collider);
       if (ci >= 0) mapColliders.splice(ci, 1);
       this.walls.splice(idx, 1);
+      soundFX.playGlooWall(w.mesh.position);
       return true;
     }
-    const mat = w.hitMesh.material as THREE.MeshLambertMaterial;
-    mat.opacity = 0.45 + 0.45 * (w.hp / w.maxHp);
+    // Con los tiros se oxida, se oscurece y se va ladeando: se ve cuánto le queda
+    const worn = 1 - w.hp / w.maxHp;
+    w.tin.color.set('#ffffff').lerp(RUST, worn);
+    w.mesh.rotation.x = worn * 0.2;
     return false;
   }
 }

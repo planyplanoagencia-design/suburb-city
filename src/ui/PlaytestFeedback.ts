@@ -112,7 +112,7 @@ export class PlaytestFeedback {
       `🎮 SUBURB CITY — Prueba del Barrio\n` +
       `Equipo: ${r.device}\n` +
       `Resultado: ${r.victory ? 'BOOYAH!' : 'Ronda'} • Bajas: ${r.kills} (Críticos: ${r.headshots})\n` +
-      `FPS prom: ${Math.round(r.avgFps)} • Paredes Gloo: ${r.glooUsed} • Vehículo: ${r.droveVehicle ? 'Sí' : 'No'}\n` +
+      `FPS prom: ${Math.round(r.avgFps)} • Muros: ${r.glooUsed} • Vehículo: ${r.droveVehicle ? 'Sí' : 'No'}\n` +
       `Opinión: ${opin}`;
     this.waBtn.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
   }

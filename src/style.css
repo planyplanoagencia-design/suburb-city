@@ -660,11 +660,11 @@ select:focus {
 }
 
 .weapon-card.knife { min-width: 0; width: 46px; flex: none; padding: 4px; position: relative; }
-.weapon-card.knife svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+:is(.knife, .gloo-btn) svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 
 .quick-item-btn.gloo-btn {
-  border-color: #06b6d4;
-  background: rgba(8, 51, 68, 0.88);
+  border-color: #c3cdd4;
+  background: rgba(51, 60, 68, 0.88);
 }
 
 .quick-item-btn.throw-btn {

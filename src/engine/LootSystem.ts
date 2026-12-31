@@ -18,7 +18,7 @@ const KINDS: Record<LootType, readonly [string, string, string]> = {
   shield: ['#38bdf8', 'vest', 'Recibes menos daño'],
   helmet: ['#38bdf8', 'helmet', 'Protege tu cabeza'],
   bag: ['#c08a52', 'bag', 'Cargas más balas'],
-  gloo: ['#22d3ee', 'gloo', 'Muro de hielo al instante'],
+  gloo: ['#c3cdd4', 'gloo', 'Te cubre de las balas'],
   bombs: ['#fb923c', 'bomb', 'Granada, cegadora y humo'],
 };
 const CLASSES: Record<WeaponDef['category'], string> = {
@@ -36,7 +36,7 @@ const LABELS: Record<LootType, (n: number) => string> = {
   shield: (n) => `Chaleco Nv.${n}`,
   helmet: (n) => `Casco Nv.${n}`,
   bag: () => 'Mochila',
-  gloo: (n) => `Pared Gloo +${n}`,
+  gloo: (n) => `Muro de zinc +${n}`,
   bombs: () => 'Caja de bombas',
 };
 
@@ -111,8 +111,8 @@ export class LootSystem {
     this.records = [];
   }
 
-  /** Lo que está a más de 60 m apenas se ve: no se dibuja */
-  public update(dt: number, px: number, pz: number, camera: THREE.PerspectiveCamera): void {
+  /** Lo que está a más de 60 m apenas se ve: no se dibuja. `quiet`: sin letreros, que taparían al rival */
+  public update(dt: number, px: number, pz: number, camera: THREE.PerspectiveCamera, quiet = false): void {
     this.time += dt;
     // Con zoom el letrero no crece: conserva su tamaño en pantalla
     const zoom = Math.min(1, camera.fov / 60);
@@ -123,7 +123,7 @@ export class LootSystem {
       const dist = Math.hypot(rec.item.x - px, rec.item.z - pz);
       rec.mesh.visible = dist < 60;
       if (!rec.mesh.visible) continue;
-      if (dist < SIGN_DIST) {
+      if (dist < SIGN_DIST && !quiet) {
         const read = rec.item === near;
         const size = Math.max(0.34, camera.position.distanceTo(rec.mesh.position) * (read ? 0.062 : 0.045)) * zoom;
         rec.sign.visible = true;
@@ -216,7 +216,7 @@ export class LootSystem {
       case 'gloo':
         inv.glooWalls = Math.min(8, inv.glooWalls + item.amount);
         give(inv, 'globo', 1);
-        return `Pared Gloo +${item.amount} y +1 Globo`;
+        return `Muro de zinc +${item.amount} y +1 Globo`;
       case 'bag':
         inv.bagLevel = Math.min(3, inv.bagLevel + 1);
         inv.maxAmmoCapacity = 120 + (inv.bagLevel - 1) * 80;
