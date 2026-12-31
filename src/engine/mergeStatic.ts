@@ -26,6 +26,7 @@ export function mergeStatic(
     const lit = mat.type === 'MeshLambertMaterial';
     if (!lit && mat.type !== 'MeshBasicMaterial') return;
     if (lit && mat.emissive.getHex() !== 0) return;
+    if (mat.vertexColors) return; // ya viene unida y con sus colores: volver a juntarla los borraría
     if (solid && mat.map) return;
     const type = mode === 'lit' && !mat.map && !mat.transparent ? 'MeshLambertMaterial' : mat.type;
     const key = solid

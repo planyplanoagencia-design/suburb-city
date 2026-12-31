@@ -51,6 +51,7 @@ export class GameEngine {
   private botManager = new BotManager();
   private vehicleSystem = new VehicleSystem();
   private rockets = new RocketSystem();
+  private throwWait = 0;
   private weaponHandling = new WeaponHandling();
   /** Pisadas: lo recorrido desde la última, por personaje */
   private readonly strides = new WeakMap<object, { x: number; z: number; d: number }>();
@@ -1087,7 +1088,6 @@ export class GameEngine {
       } else if (active) {
         this.dropScope();
         this.missionZone.notifyDroneUsed();
-        this.hud.showToast('Dron de reconocimiento desplegado sobre Guayaquil', 2.2);
       } else {
         this.hud.showToast('Volviendo al personaje', 1.4);
       }
@@ -1352,7 +1352,8 @@ export class GameEngine {
       this.mapData.colliders,
       this.mapData.surfaces,
     );
-    if (canThrow && input.throwRelease) {
+    if (canThrow && input.throwRelease && this.throwWait <= 0) {
+      if (activeCount > 0) this.throwWait = 0.8; // una por una: en ráfaga caían a los pies y herían a quien las lanzó
       if (activeCount > 0) {
         this.inv.throwables[activeKind] = activeCount - 1;
         this.throwables.throwItem(
@@ -1406,6 +1407,8 @@ export class GameEngine {
     );
     if (outsideZone && !this.wasOutside && veh?.back) this.hud.showToast('Esta calle quedó fuera de la zona: bájate y sigue a pie', 3);
     this.wasOutside = outsideZone;
+    if (outsideZone) this.recallDrone('¡Quedaste fuera de la zona! El dron volvió');
+    this.throwWait -= dt;
 
     this.updateZombies(dt, veh !== null);
 
@@ -1575,16 +1578,28 @@ export class GameEngine {
     if (from) this.combatHud.hurtFrom(from.x, from.z);
     this.controller?.addShake(Math.min(0.5, dmg / 60));
     this.controls.buzz(dmg > 25 ? 55 : 28);
+    this.recallDrone('¡Te atacan! El dron volvió');
+    const before = this.vitals.hp;
     const absorbed = Math.min(this.vitals.shield, dmg * ARMOR[this.vitals.armorLevel].absorb);
     this.vitals.shield -= absorbed;
     this.vitals.hp -= dmg - absorbed;
     if (absorbed > 0 && this.vitals.shield <= 0) this.hud.showToast('¡Se rompió tu chaleco! Busca otro', 1.8);
+    if (before >= 45 && this.vitals.hp < 45 && this.vitals.hp > 0 && this.inv.medkits > 0) {
+      this.hud.showToast(this.controls.touchMode ? 'Vida baja: toca el botiquín verde' : 'Vida baja: presiona H para curarte', 2.6);
+    }
     if (this.vitals.hp <= 0) {
       this.vitals.hp = 0;
       if (!this.someoneStanding()) return this.giveUp();
       this.letGo();
       this.rescue.fall();
     }
+  }
+
+  /** Con el dron arriba el cuerpo queda quieto y expuesto: ante un peligro se vuelve a él */
+  private recallDrone(why: string): void {
+    if (!this.controller!.droneMode) return;
+    this.controller!.toggleDrone();
+    this.hud.showToast(why, 2.4);
   }
 
   private async loadZombies(): Promise<void> {
@@ -1806,6 +1821,8 @@ export class GameEngine {
       const rig = this.remoteRigs.get(id);
       if (!rig) continue;
       if (versus) rig.root.visible = rp.hp > 0;
+      // Un compañero pegado a la cámara taparía todo
+      rig.bodyGroup.visible = this.isFoe(rp) || this.vTmp.copy(rig.root.position).setY(rig.root.position.y + 1).distanceTo(this.camera.position) > 1.7;
       const { boxes, tag } = rig.root.userData;
       if (boxes) {
         const low = rp.crouching ? 1 : 0;
@@ -2113,7 +2130,8 @@ export class GameEngine {
     const facing = this.vTo.dot(this.camera.getWorldDirection(this.vShotDir));
     if (facing < 0.25 || lineBlocked(cam, this.vBurstPos, this.mapData.colliders)) return;
     const k = facing * (1 - d / (ev.radius * 2));
-    this.combatHud.blind(0.45 + k * 0.5, 0.8 + k * 1.5);
+    const own = !ev.remote && ev.ownerId !== RIVAL_OWNER ? 0.5 : 1; // la propia molesta la mitad
+    this.combatHud.blind((0.45 + k * 0.5) * own, (0.8 + k * 1.5) * own);
   }
 
   private handleFire(): void {
@@ -2183,7 +2201,7 @@ export class GameEngine {
       // Cono redondo: igual de ancho que de alto en cualquier pantalla
       const ang = Math.random() * Math.PI * 2;
       const rad = Math.sqrt(Math.random()) * effectiveSpread * 0.6;
-      this.vNdc.set((Math.cos(ang) * rad) / Math.min(1.8, this.camera.aspect), Math.sin(ang) * rad);
+      this.vNdc.set((Math.cos(ang) * rad) / this.camera.aspect, Math.sin(ang) * rad);
       this.raycaster.setFromCamera(this.vNdc, this.camera);
 
       this.startRayAtPlayer(scoped);

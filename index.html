@@ -210,7 +210,7 @@
           <div class="drone-top-bar">
             <span>DRON DE RECONOCIMIENTO • SUBURB CITY</span>
             <span id="drone-alt">ALT: 16m</span>
-            <span>PRESIONA Q O BOTÓN DRON PARA VOLVER</span>
+            <span>TU CUERPO SIGUE ABAJO • TECLA V O BOTÓN DRON PARA VOLVER</span>
           </div>
         </div>
 
@@ -241,19 +241,19 @@
               <div class="weapon-name">[2] VACÍO</div>
               <div class="ammo-count">—</div>
             </button>
-            <button id="btn-use-gloo" class="quick-item-btn gloo-btn" type="button" title="Pared Gloo (G)">
+            <button id="btn-use-gloo" data-key="G" class="quick-item-btn gloo-btn" type="button" title="Pared Gloo (G)">
               <span class="qi-icon">⛨</span>
               <span id="hud-gloo-count">2</span>
             </button>
-            <button id="btn-use-throw" class="quick-item-btn throw-btn" type="button" title="Elegir bomba (X) • Mantener T para lanzar">
+            <button id="btn-use-throw" data-key="T" class="quick-item-btn throw-btn" type="button" title="Elegir bomba (X) • Mantener T para lanzar">
               <span id="hud-throw-icon" class="qi-icon">💣</span>
               <span id="hud-throw-count">2</span>
             </button>
-            <button id="btn-use-dash" class="quick-item-btn dash-btn" type="button" title="Impulso Relámpago (B)">
+            <button id="btn-use-dash" data-key="B" class="quick-item-btn dash-btn" type="button" title="Impulso Relámpago (B)">
               <span class="qi-icon">⚡</span>
               <span id="hud-dash-cd">LISTO</span>
             </button>
-            <button id="btn-use-medkit" class="quick-item-btn" type="button" title="Botiquín (H)">
+            <button id="btn-use-medkit" data-key="H" class="quick-item-btn" type="button" title="Botiquín (H)">
               <span class="qi-icon">+</span>
               <span id="hud-medkit-count">2</span>
             </button>
@@ -264,9 +264,11 @@
           </div>
         </div>
 
+        <div id="lock-hint" class="lock-hint hidden">Haz clic para mover la vista con el ratón</div>
+
         <!-- Ayuda rápida de controles en PC -->
         <div id="pc-controls-hint" class="pc-controls-hint">
-          <strong>PC:</strong> WASD • Q/E Asomar torso • 2×Espacio Doble Salto • C (aire) Golpe 💥 • B Impulso ⚡ • Shift+C Slide • G Gloo • T lanzar, X cambiar 💣🔆💨 • Rueda: zoom • V Dron
+          <strong>PC:</strong> WASD • Q/E Asomar torso • 2×Espacio Doble Salto • C (aire) Golpe 💥 • B Impulso ⚡ • Shift+C Slide • G Gloo • T lanzar, X cambiar 💣🔆💨 • Rueda: zoom • H Curarse • V Dron
         </div>
 
         <!-- Mandos táctiles: izquierda se mueve, derecha mira y dispara. Medidas en src/ui/touch.css -->

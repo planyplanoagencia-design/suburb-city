@@ -436,14 +436,14 @@ export class TouchControls {
       }
       if (e.code === 'KeyE' && !e.repeat) this.interactQueued = true;
       if (e.code === 'KeyR') this.reloadQueued = true;
-      if (e.code === 'KeyH') this.medkitQueued = true;
-      if (e.code === 'KeyG') this.glooQueued = true;
-      if (e.code === 'KeyX' || e.code === 'Digit3') this.cycleThrowableQueued = true;
+      if (e.code === 'KeyH' && !e.repeat) this.medkitQueued = true;
+      if (e.code === 'KeyG' && !e.repeat) this.glooQueued = true;
+      if ((e.code === 'KeyX' || e.code === 'Digit3') && !e.repeat) this.cycleThrowableQueued = true;
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Tab') {
         if (e.code === 'Tab') e.preventDefault();
         this.swapWeaponQueued = true;
       }
-      if (e.code === 'KeyV') this.droneQueued = true;
+      if (e.code === 'KeyV' && !e.repeat) this.droneQueued = true;
     });
 
     window.addEventListener('keyup', (e) => {
@@ -467,6 +467,13 @@ export class TouchControls {
       },
       { passive: true },
     );
+
+    // Con el ratón suelto la vista no gira y parece que el juego se trabó: se dice cómo seguir
+    const hint = $('lock-hint');
+    setInterval(() => {
+      const loose = this.enabled && !this.touchModeVisible && document.pointerLockElement !== this.gameCanvas;
+      hint.classList.toggle('hidden', !loose || this.leftDragActive || this.rightMouseDown || !$('settings-modal').classList.contains('hidden'));
+    }, 400);
 
     window.addEventListener('contextmenu', (e) => {
       if (this.enabled) e.preventDefault();

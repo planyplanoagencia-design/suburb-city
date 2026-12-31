@@ -137,8 +137,8 @@ export function buildSuburbMap(): MapBuildResult {
   }
   const mangrove = (x: number, z: number, s: number) => {
     for (const a of [0.4, 2.5, 4.6]) b.geo(kit.plain, '#5d4a35', ROOT, x + Math.cos(a) * 0.5 * s, 0.7 * s, z + Math.sin(a) * 0.5 * s, { rz: Math.cos(a) * 0.45, rx: -Math.sin(a) * 0.45 });
-    b.geo(kit.plain, pick(['#3f6b35', '#4c7a3c', '#35602f']), CROWN, x, 2.1 * s, z, { ry: rnd() * 6 });
-    b.geo(kit.plain, '#5a8a45', CROWN_S, x + 0.9 * s, 2.6 * s, z + 0.5, { ry: rnd() * 6 });
+    b.geo(kit.leaves, pick(['#3f6b35', '#4c7a3c', '#35602f']), CROWN, x, 2.1 * s, z, { ry: rnd() * 6 });
+    b.geo(kit.leaves, '#5a8a45', CROWN_S, x + 0.9 * s, 2.6 * s, z + 0.5, { ry: rnd() * 6 });
   };
   for (let x = -92; x < -14; x += 6.5) mangrove(x + rnd() * 3, shoreAt(x) - 0.9 - rnd() * 1.6, 0.8 + rnd() * 0.5);
 
@@ -833,9 +833,9 @@ export function buildSuburbMap(): MapBuildResult {
     kit.at(x, z, rnd() * 6);
     b.geo(kit.plain, '#6b5540', TRUNK, 0, 1.6 * s, 0);
     const g = pick(['#4f7d3a', '#5b8a42', '#456f35']);
-    b.geo(kit.plain, g, CROWN, 0, 3.9 * s, 0, { shadow: false });
-    b.geo(kit.plain, '#6a9a4c', CROWN_S, 1.2, 4.4 * s, 0.5);
-    b.geo(kit.plain, '#3f6732', CROWN_S, -1.1, 3.6 * s, -0.7);
+    b.geo(kit.leaves, g, CROWN, 0, 3.9 * s, 0, { shadow: false });
+    b.geo(kit.leaves, '#6a9a4c', CROWN_S, 1.2, 4.4 * s, 0.5);
+    b.geo(kit.leaves, '#3f6732', CROWN_S, -1.1, 3.6 * s, -0.7);
     colliders.push({ minX: x - 0.35, maxX: x + 0.35, minY: 0, maxY: 3.6, minZ: z - 0.35, maxZ: z + 0.35, tag: 'tree' });
   };
   // Los de la cuadra están donde se ven copas en el satélite
@@ -845,7 +845,7 @@ export function buildSuburbMap(): MapBuildResult {
   ]) tree(x, z, s);
   // Esquina de la zona A: arbusto podado en cúpula tras la cerca y techo a cuatro aguas
   kit.at(-21.6, -28.2, 0);
-  b.geo(kit.plain, '#2d5a33', CROWN, 0, 1.5, 0, { ry: 0.4 });
+  b.geo(kit.leaves, '#2d5a33', CROWN, 0, 1.5, 0, { ry: 0.4 });
   kit.at(-IN + 4.8, -IZ + 4.6, 0);
   b.geo(kit.plain, '#b9bdb8', HIP, 0, 10.6, 0, { ry: Math.PI / 4 });
   // Flores en el callejón y monte junto a la casa ocre

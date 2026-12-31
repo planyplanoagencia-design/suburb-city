@@ -135,3 +135,41 @@ export function unstick(
   }
   return false;
 }
+
+/**
+ * Cuánto puede alejarse la cámara desde `o` hacia `d` sin entrar en una caja. Deja aire frente a la pared;
+ * si ya está pegado a ella usa un margen menor, para que correr junto a un muro no acerque la vista.
+ */
+export function cameraReach(
+  o: { x: number; y: number; z: number },
+  dx: number, dy: number, dz: number,
+  maxDist: number,
+  colliders: BoxCollider[],
+): number {
+  let best = maxDist;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.tag === 'water') continue;
+    const gap = Math.max(c.minX - o.x, o.x - c.maxX, c.minZ - o.z, o.z - c.maxZ, c.minY - o.y, o.y - c.maxY);
+    if (gap > best + 0.3) continue;
+    const m = gap > 0.3 ? 0.28 : Math.max(0.02, gap - 0.02);
+    let near = 0;
+    let far = best;
+    for (let a = 0; a < 3 && near <= far; a++) {
+      const p = a === 0 ? o.x : a === 1 ? o.y : o.z;
+      const v = a === 0 ? dx : a === 1 ? dy : dz;
+      const lo = (a === 0 ? c.minX : a === 1 ? c.minY : c.minZ) - m;
+      const hi = (a === 0 ? c.maxX : a === 1 ? c.maxY : c.maxZ) + m;
+      if (Math.abs(v) < 1e-8) {
+        if (p < lo || p > hi) far = -1;
+        continue;
+      }
+      const t1 = (lo - p) / v;
+      const t2 = (hi - p) / v;
+      near = Math.max(near, Math.min(t1, t2));
+      far = Math.min(far, Math.max(t1, t2));
+    }
+    if (near <= far && near < best) best = near;
+  }
+  return best;
+}

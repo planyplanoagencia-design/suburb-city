@@ -1111,3 +1111,21 @@ select:focus {
 .drop-view span { color: var(--c); font-weight: 800; }
 .dropping .minimap-wrap { transform: scale(1.55); transform-origin: 0 0; }
 .dropping .mission-box { display: none; }
+
+/* ==================== PC ==================== */
+.lock-hint { position: absolute; left: 50%; top: 27%; transform: translateX(-50%); padding: 8px 16px; border-radius: 10px; background: rgba(2, 6, 23, 0.85); border: 1px solid var(--accent-2); font-size: 14px; font-weight: 800; }
+body:has(.practice) .hud-toast { margin-top: 96px; }
+body:has(.practice) .drone-top-bar { top: 150px; }
+.is-down .lock-hint { display: none; }
+.quick-item-btn[data-key] { position: relative; }
+.quick-item-btn[data-key]::after { content: attr(data-key); position: absolute; top: -7px; left: -5px; min-width: 15px; padding: 0 3px; border-radius: 4px; background: #f8fafc; color: #0f172a; font-size: 9px; font-weight: 900; line-height: 14px; }
+.quick-item-btn.urgent { animation: urge 0.7s infinite alternate; }
+@keyframes urge { to { box-shadow: 0 0 0 4px #4ade80; } }
+
+/* En un monitor grande los paneles medían lo mismo que en un celular */
+@media (pointer: fine) and (min-height: 760px) and (min-width: 1300px) {
+  :is(.hud-top-left, .hud-top-right, .hud-top-center, .hud-bottom-center, .action-prompt, .pc-controls-hint, .drone-top-bar, .team-panel, .practice, #bomb-tray, #kill-banner, .lock-hint) { zoom: 1.4; }
+  .team-mark { font-size: 16px; }
+  /* La barra de abajo crecida llega hasta la esquina: la ayuda va encima */
+  .pc-controls-hint { bottom: 82px; }
+}

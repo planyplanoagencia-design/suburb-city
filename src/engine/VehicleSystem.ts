@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MAP_HALF_SIZE } from '../config/constants';
 import { BoxCollider, WalkableSurface } from '../types/game';
-import { groundAt, unstick } from './groundSafety';
+import { cameraReach, groundAt, unstick } from './groundSafety';
 import { disposeTree, mergeStatic } from './mergeStatic';
 import { InputState } from './PlayerController';
 import { getMotoTaxiDecalTexture } from './ProceduralTextures';
@@ -474,6 +474,13 @@ export class VehicleSystem {
     const camUp = v.kind === 'tricimoto' ? 3.2 : 3.7;
     this.vCamTarget.set(v.pos.x - fx * camBack, v.pos.y + camUp, v.pos.z - fz * camBack);
     camera.position.lerp(this.vCamTarget, Math.min(1, dt * 8.5));
+    // Una casa entre el vehículo y la cámara: se adelanta en vez de meterse en ella
+    this.vCenter.set(v.pos.x, v.pos.y + 1.9, v.pos.z);
+    this.vSeg.subVectors(camera.position, this.vCenter);
+    const far = this.vSeg.length();
+    this.vSeg.divideScalar(Math.max(0.01, far));
+    const reach = cameraReach(this.vCenter, this.vSeg.x, this.vSeg.y, this.vSeg.z, far, colliders);
+    if (reach < far) camera.position.copy(this.vCenter).addScaledVector(this.vSeg, Math.max(1.2, reach));
     camera.lookAt(v.pos.x + fx * 5.5, v.pos.y + 1.35, v.pos.z + fz * 5.5);
 
     return v.pos;

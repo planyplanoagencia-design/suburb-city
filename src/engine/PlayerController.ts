@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MAP_HALF_SIZE } from '../config/constants';
 import { BoxCollider, WalkableSurface, Zipline } from '../types/game';
 import { AvatarRig } from './AvatarBuilder';
-import { blockedBy, groundAt, launchAt, unstick } from './groundSafety';
+import { blockedBy, cameraReach, groundAt, launchAt, unstick } from './groundSafety';
 import { MovementFeel } from './MovementFeel';
 
 export interface InputState {
@@ -115,6 +115,8 @@ export class PlayerController {
   private readonly vMoveDir = new THREE.Vector3();
   private readonly vFocus = new THREE.Vector3();
   private readonly vDesiredCam = new THREE.Vector3();
+  private camReach = 5.2;
+  private camLift = 0;
   private readonly vLookPoint = new THREE.Vector3();
   private readonly vDroneLook = new THREE.Vector3();
 
@@ -317,8 +319,8 @@ export class PlayerController {
 
     const stick = Math.min(1, this.vMoveDir.length());
     const hasMove = stick > 0.12; // zona muerta del pulgar
-    // Poco empuje camina despacio; desde el 80 % va a velocidad completa
-    const throttle = THREE.MathUtils.clamp((stick - 0.12) / 0.68, 0.25, 1);
+    // Poco empuje camina despacio y sube parejo; desde el 80 % va a velocidad completa
+    const throttle = Math.min(1, 0.1 + (0.9 * (stick - 0.12)) / 0.68);
     if (hasMove) this.vMoveDir.normalize();
 
     this.isAiming = !this.isAirDropping() && input.aimHeld;
@@ -672,6 +674,12 @@ export class PlayerController {
     ) {
       shoulderRight = 0;
     }
+    // El hombro tampoco entra en la pared: en un pasaje angosto la cámara se centra sola
+    if (!scoped && shoulderRight !== 0) {
+      this.vFocus.set(this.position.x, this.position.y + camHeight, this.position.z);
+      const s = Math.sign(shoulderRight);
+      shoulderRight = s * cameraReach(this.vFocus, this.vCamRight.x * s, 0, this.vCamRight.z * s, Math.abs(shoulderRight), colliders);
+    }
     const feelCamY = this.isAirDropping() ? 0 : this.movementFeel.out.cameraY;
 
     this.vFocus.set(
@@ -682,16 +690,32 @@ export class PlayerController {
 
     // La cámara queda sobre la línea de mira: la cruz pasa junto al hombro y sirve igual a 1 que a 50 metros
     const orbit = effectivePitch;
-    const safeDist = scoped ? 0 : this.resolveCameraDistance(this.vFocus, orbit, camDist, colliders, this.vCamForward);
+    const back = Math.cos(orbit);
+    let safeDist = 0;
+    let lift = 0;
+    if (!scoped) {
+      safeDist = Math.max(0.35, cameraReach(this.vFocus, -this.vCamForward.x * back, Math.sin(orbit), -this.vCamForward.z * back, camDist, colliders));
+      // Se acerca de golpe para no atravesar la pared y se aleja con calma para no dar tirones
+      this.camReach = safeDist < this.camReach ? safeDist : THREE.MathUtils.damp(this.camReach, safeDist, 7, dt);
+      safeDist = this.camReach;
+      // Muy cerca o sin sitio para el hombro, sube: el casco queda por debajo de la cruz en vez de taparla
+      const close = Math.max(THREE.MathUtils.clamp(1 - safeDist / 2.4, 0, 1) * 0.62, Math.max(0, 0.62 - Math.abs(shoulderRight)) * 0.7);
+      this.camLift = THREE.MathUtils.damp(this.camLift, this.isAirDropping() ? 0 : close, 12, dt);
+      if (this.camLift > 0.01) lift = cameraReach(this.vFocus, 0, 1, 0, this.camLift, colliders);
+    }
+    this.rig.bodyGroup.visible = !scoped && safeDist > 0.8;
 
     this.vDesiredCam.set(
       this.vFocus.x - this.vCamForward.x * safeDist * Math.cos(orbit),
-      Math.max(scoped ? 0.3 : 0.55, this.vFocus.y + Math.sin(orbit) * safeDist),
+      Math.max(scoped ? 0.3 : 0.55, this.vFocus.y + Math.sin(orbit) * safeDist + lift),
       this.vFocus.z - this.vCamForward.z * safeDist * Math.cos(orbit),
     );
 
     if (scoped) camera.position.copy(this.vDesiredCam);
-    else camera.position.lerp(this.vDesiredCam, Math.min(1, dt * 18));
+    else {
+      camera.position.lerp(this.vDesiredCam, Math.min(1, dt * 18));
+      if (safeDist < camDist - 0.05 && camera.position.distanceTo(this.vDesiredCam) > 0.25) camera.position.copy(this.vDesiredCam);
+    }
     this.vLookPoint.copy(camera.position).addScaledVector(this.vCamForward, 18);
     this.vLookPoint.y -= Math.tan(effectivePitch) * 18;
     camera.lookAt(this.vLookPoint);
@@ -776,38 +800,6 @@ export class PlayerController {
 
   private getGroundHeightAt(x: number, z: number, currentY: number, surfaces: WalkableSurface[]): number {
     return groundAt(x, z, currentY, surfaces);
-  }
-
-  private resolveCameraDistance(
-    focus: THREE.Vector3,
-    pitch: number,
-    maxDist: number,
-    colliders: BoxCollider[],
-    forward: THREE.Vector3 = this.vForward,
-  ): number {
-    const steps = 6;
-    const cosP = Math.cos(pitch);
-    const sinP = Math.sin(pitch);
-    for (let s = 1; s <= steps; s++) {
-      const d = (maxDist * s) / steps;
-      const cx = focus.x - forward.x * d * cosP;
-      const cy = focus.y + sinP * d;
-      const cz = focus.z - forward.z * d * cosP;
-      for (let i = 0; i < colliders.length; i++) {
-        const c = colliders[i];
-        if (
-          cx > c.minX - 0.3 &&
-          cx < c.maxX + 0.3 &&
-          cz > c.minZ - 0.3 &&
-          cz < c.maxZ + 0.3 &&
-          cy > c.minY &&
-          cy < c.maxY + 0.25
-        ) {
-          return Math.max(0.9, ((s - 1) / steps) * maxDist);
-        }
-      }
-    }
-    return maxDist;
   }
 
   private updateDroneCamera(dt: number, input: InputState, camera: THREE.PerspectiveCamera): void {

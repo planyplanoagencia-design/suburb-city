@@ -279,6 +279,7 @@ export class HudUI {
       : `<div class="weapon-name">[2] VACÍO</div><div class="ammo-count">—</div>`);
 
     this.medkitCountEl.textContent = String(inv.medkits);
+    this.medkitCountEl.parentElement!.classList.toggle('urgent', vitals.hp < 45 && inv.medkits > 0);
     this.tbtnHealEl.dataset.n = String(inv.medkits);
     this.tbtnHealEl.classList.toggle('urgent', vitals.hp < 45 && inv.medkits > 0);
     this.tbtnSwapEl.classList.toggle('cooling', !inv.slots[inv.activeSlot === 0 ? 1 : 0]);

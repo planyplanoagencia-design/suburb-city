@@ -446,6 +446,12 @@ export class BotManager {
     b.mind.memoryAge = 0;
     b.mind.strafeTimer = 0;
     b.mind.route.length = 0;
+    b.moveTimer = 0; // no se queda parado pensando
+    if (b.mind.charge > 0) {
+      // Acertarle a un francotirador le corta el disparo
+      b.mind.charge = 0;
+      b.fireCooldown = Math.max(b.fireCooldown, 0.7);
+    }
     this.duck(b);
     if (b.hp < 45 && b.mind.cover <= 0 && Math.random() < this.cfg.tactics) b.mind.cover = 2.6;
   }
@@ -520,6 +526,8 @@ export class BotManager {
     const slots = this.tagSlots;
     slots.length = 0;
     slots.push(...taken);
+    // Un compañero pegado a la cámara taparía todo
+    for (const b of this.bots) if (b.isAlly) b.rig.bodyGroup.visible = Math.hypot(b.pos.x - camera.position.x, b.pos.y + 1 - camera.position.y, b.pos.z - camera.position.z) > 1.7;
     const perM = 1 / Math.tan((camera.fov * Math.PI) / 360); // alto en pantalla de 1 m a 1 m de distancia
     const near = this.bots
       .filter((b) => {
@@ -536,9 +544,9 @@ export class BotManager {
         b.tag.visible = false;
         continue;
       }
-      const dist = Math.max(1, b.pos.distanceTo(camera.position));
+      const dist = Math.max(0.3, Math.hypot(b.pos.x - camera.position.x, b.pos.y + base - camera.position.y, b.pos.z - camera.position.z));
       // De lejos el letrero se agranda un poco para seguir siendo legible, y de cerca no tapa la vista
-      const size = THREE.MathUtils.clamp(dist / 9, 0.75, 2.2) * Math.min(1, camera.fov / 45);
+      const size = THREE.MathUtils.clamp(dist / 7, 0.05, 2.2) * Math.min(1, camera.fov / 45);
       b.tag.scale.set(1.6 * size, 0.4 * size, 1);
       const h = (0.34 * size * perM) / dist;
       const w = (1.5 * size * perM) / dist / camera.aspect;
@@ -974,6 +982,12 @@ export class BotManager {
       }
       b.targetPos.set(at.x, 0, at.z);
       m.crouch = there && !m.out;
+      if (there && m.sees && m.rattled > 0) {
+        // Le están acertando en su sitio: no se queda de blanco, se mueve de lado
+        m.spot = null;
+        m.plan = 2 + Math.random();
+        m.strafeTimer = 0;
+      }
       if (there) return 0;
       speed = 4.6;
     } else if (m.cover > 0 && m.memoryAge < 6) {
@@ -997,7 +1011,8 @@ export class BotManager {
       const push = THREE.MathUtils.clamp((dist - prefer) / 6, -1, 1);
       const side = m.strafe * (0.35 + 0.65 * smart);
       b.targetPos.set(b.pos.x + (dx * push - dz * side) * 6, 0, b.pos.z + (dz * push + dx * side) * 6);
-      speed = m.crouch || m.charge > 0 ? 0 : style === 'asalto' && dist > 9 ? 3.4 + 1.6 * smart : 2.6 + 0.9 * smart;
+      if (m.rattled > 0) m.crouch = false;
+      speed = m.rattled > 0 && m.charge <= 0 ? 3.4 + 1.2 * smart : m.crouch || m.charge > 0 ? 0 : style === 'asalto' && dist > 9 ? 3.4 + 1.6 * smart : 2.6 + 0.9 * smart;
     } else if (b.moveTimer <= 0) {
       m.crouch = false;
       b.moveTimer = 1.8 + Math.random() * 2;
@@ -1010,7 +1025,7 @@ export class BotManager {
         b.moveTimer = 4;
       } else if (m.memoryAge < 12 && !b.isAlly) {
         const away = b.pos.distanceTo(m.memory);
-        if (style === 'apoyo' && smart > 0.5 && m.memoryAge < 5 && away < 40) {
+        if (style === 'apoyo' && smart > 0.5 && m.rattled <= 0 && m.memoryAge < 5 && away < 40) {
           // Mantiene la línea de tiro mientras otros rodean
           b.moveTimer = 0.6;
           return 0;

@@ -47,6 +47,11 @@ export class TeamHud {
     this.root.querySelectorAll('.team-list button').forEach((b, k) => b.addEventListener('click', () => this.call(k)));
     window.addEventListener('keydown', (e) => {
       const k = ['Digit4', 'Digit5', 'Digit6', 'Digit7'].indexOf(e.code);
+      // Con el ratón capturado por el juego no se puede tocar el botón
+      if (e.code === 'Enter' && !e.repeat && !this.panel.hidden && !this.back.hidden) {
+        e.preventDefault();
+        onGiveUp();
+      }
       if (k >= 0 && !e.repeat && !(e.target instanceof HTMLInputElement)) this.call(k);
     });
   }
@@ -128,7 +133,7 @@ export class TeamHud {
     const set = (el: HTMLElement, t: string) => el.textContent !== t && (el.textContent = t);
     set(this.title, !r.down ? `Levantando a ${patient}` : helper ? `${helper} te está levantando` : `ESTÁS HERIDO · ${Math.ceil(r.left)}`);
     set(this.note, saving ? (r.down ? 'No te alejes' : 'Quédate a su lado') : 'Arrástrate hacia tu equipo');
-    set(this.back, returns > 0 ? `Volver ya por el cable (${returns})` : '');
+    set(this.back, returns > 0 ? `${document.body.classList.contains('touch') ? '' : '[Enter] '}Volver ya por el cable (${returns})` : '');
     this.back.hidden = saving || returns <= 0;
   }
 

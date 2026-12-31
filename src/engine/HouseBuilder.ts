@@ -87,6 +87,8 @@ export class BarrioKit {
   public readonly sidewalk = this.tinted(sidewalkTexture());
   public readonly dirt = this.tinted(dirtTexture());
   public readonly plain = this.tinted(null);
+  /** Copas de los árboles: lo que queda pegado a la cámara se deshace en puntos y no tapa la vista */
+  public readonly leaves = this.tinted(null);
   public readonly atlas = this.tinted(facadeAtlas(), { alphaTest: 0.45, side: THREE.DoubleSide });
   public readonly signs: THREE.MeshLambertMaterial;
   private readonly signCells: Map<string, Cell>;
@@ -98,6 +100,12 @@ export class BarrioKit {
     const s = signAtlas(signs);
     this.signs = this.tinted(s.texture);
     this.signCells = s.cells;
+    this.leaves.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        'void main() {',
+        'void main() {\nif (length(vViewPosition) < 4.2 + 2.4 * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))))) discard;',
+      );
+    };
   }
 
   public at(x: number, z: number, rot: number): void {
