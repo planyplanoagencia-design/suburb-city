@@ -27,6 +27,8 @@ export interface AvatarAnimParams {
   doubleJumpEdge?: boolean;
   /** Hacia dónde apunta en vertical; positivo, abajo */
   pitch?: number;
+  /** Colgado del cable: hacia dónde corre, visto desde el personaje */
+  cable?: number;
 }
 
 export interface AvatarRig {
@@ -120,6 +122,12 @@ export function createNameTagSprite(name: string, accent = '#22c55e', behindWall
 /** Hombro a codo y codo a mano, en metros */
 const ARM = 0.28;
 const SHOULDER = 0.238;
+/** Hombro a palma, con el brazo casi estirado */
+const REACH = 0.55;
+/** El cable, sobre la línea de los pies: alto y a un lado (ver ziplines en SuburbMapBuilder) */
+const CABLE_Y = 2.3;
+const CABLE_X = 0.12;
+const DOWN = new THREE.Vector3(0, -1, 0);
 
 const vHold = new THREE.Vector3();
 const vReach = new THREE.Vector3();
@@ -184,6 +192,7 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
   let flipping = false;
   let gunPitch = 0;
   let gunYaw = 0;
+  let hangY = 0;
 
   return {
     root,
@@ -318,7 +327,7 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
         bodyTargetRoll += Math.sin(animTime * 3.6) * 0.14;
       }
 
-      bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, bodyTargetY, 12, dt);
+      bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, p.cable === undefined ? bodyTargetY : hangY, 12, dt);
       if (flipping) {
         // Voltereta aérea acrobática 360° al hacer Doble Salto!
         bodyGroup.rotation.x = flipProgress * Math.PI * 2;
@@ -504,7 +513,16 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
         .multiply(qAim.setFromEuler(eAim.set(gunPitch, gunYaw, 0)));
 
       const k = 1 - Math.exp(-18 * dt);
-      if (twoHands) {
+      if (p.cable !== undefined) {
+        // La mano libre agarra el cable y el cuerpo cuelga de ella
+        vRest.copy(leftArm.position).multiply(bodyGroup.scale).applyQuaternion(bodyGroup.quaternion);
+        vReach.set(Math.cos(p.cable) * CABLE_X - vRest.x, 0, -Math.sin(p.cable) * CABLE_X - vRest.z);
+        vReach.y = Math.sqrt(Math.max(0.01, (REACH * bodyGroup.scale.y) ** 2 - vReach.lengthSq()));
+        hangY = CABLE_Y - vRest.y - vReach.y;
+        vReach.applyQuaternion(qAim.copy(bodyGroup.quaternion).invert()).divide(bodyGroup.scale).normalize();
+        leftArm.quaternion.slerp(qArm.setFromUnitVectors(DOWN, vReach), k);
+        elbowL.rotation.x *= 1 - k;
+      } else if (twoHands) {
         // Mano izquierda: se calcula dónde queda el guardamanos y el brazo llega hasta ahí; al recargar va al cargador
         vHold.set(0, 0.03, weaponModel.gripZ);
         if (weaponModel.reloading) vHold.set(0, -0.12 - Math.abs(Math.sin(animTime * 5)) * 0.08, 0.12);

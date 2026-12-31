@@ -12,7 +12,7 @@ import { ImpactFX } from './ImpactFX';
 import { LootSystem } from './LootSystem';
 import { disposeTree, mergeStatic } from './mergeStatic';
 import { MissionSafeZone } from './MissionSafeZone';
-import { PlayerController } from './PlayerController';
+import { PlayerController, zipYaw } from './PlayerController';
 import { getSkyGradientTexture } from './ProceduralTextures';
 import { soundFX } from './SoundFX';
 import { buildSuburbMap, MapBuildResult } from './SuburbMapBuilder';
@@ -1434,6 +1434,7 @@ export class GameEngine {
     }
 
     // Sincronización online
+    const aiming = !drivingVeh && !airDropping && (this.controller.isAiming || input.fireHeld);
     if (!this.matchEnded || this.shared) this.net.sendState({
       x: Number(this.controller.position.x.toFixed(2)),
       y: Number(this.controller.position.y.toFixed(2)),
@@ -1442,6 +1443,9 @@ export class GameEngine {
       parachuting: airDropping,
       crouching: this.controller.isCrouching || this.controller.isProne,
       moving: this.controller.isMoving,
+      aiming,
+      zip: this.controller.onZip,
+      pitch: aiming ? Number(this.controller.pitch.toFixed(2)) : 0,
       down: this.rescue.down,
       // Con 0 la sala lo daría por fuera; 1 es "fuera de juego por ahora"
       hp: this.returnUI.waiting || this.rescue.down ? 1 : this.vitals.hp > 0 ? Math.max(2, Math.round(this.vitals.hp)) : 0,
@@ -1835,8 +1839,10 @@ export class GameEngine {
       const { boxes, tag } = rig.root.userData;
       if (boxes) {
         const low = rp.crouching ? 1 : 0;
-        boxes[0].position.y = 0.75 - 0.18 * low;
-        boxes[1].position.y = 1.56 - 0.3 * low;
+        const lift = rp.zip ? rig.bodyGroup.position.y : 0; // colgado del cable va más alto
+        boxes[0].position.y = 0.75 - 0.18 * low + lift;
+        boxes[1].position.y = 1.56 - 0.3 * low + lift;
+        tag.position.y = 2.15 + lift;
         const max = this.camera.fov < 30 ? 0 : this.difficulty.enemyTags;
         tag.visible = rig.root.position.distanceToSquared(this.camera.position) < max * max;
       }
@@ -1855,17 +1861,36 @@ export class GameEngine {
       rig.animate({
         dt,
         speed: rp.moving && !seated ? 5.2 : 0,
-        grounded: !rp.parachuting,
+        grounded: !rp.parachuting && !rp.zip,
         crouching: rp.crouching || Boolean(seated),
         prone: Boolean(rp.down) || (versus && rp.hp <= 1),
         freefall: false,
         parachuting: rp.parachuting,
-        aiming: false,
+        aiming: Boolean(rp.aiming),
+        pitch: rp.pitch,
+        cable: rp.zip ? this.cableYaw(rp) - rp.rotY : undefined,
         shooting: (this.remoteShooting.get(id) ?? 0) > performance.now(),
         leanStrafe: 0,
         leanForward: rp.moving ? 1 : 0,
       });
     }
+  }
+
+  /** Rumbo del cable del que va colgado ese jugador: el más cercano a él */
+  private cableYaw({ x, z }: RemotePlayerState): number {
+    let near = Infinity;
+    let yaw = 0;
+    for (const line of this.mapData.ziplines) {
+      const { a, b } = line;
+      const dx = b[0] - a[0];
+      const dz = b[2] - a[2];
+      const t = THREE.MathUtils.clamp(((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz), 0, 1);
+      const d = Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z);
+      if (d >= near) continue;
+      near = d;
+      yaw = zipYaw(line);
+    }
+    return yaw;
   }
 
   /** Nadie se queda sin poder jugar: al agotar todo, llega munición a los 3 segundos */

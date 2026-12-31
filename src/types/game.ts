@@ -216,6 +216,11 @@ export interface RemotePlayerState {
   moving: boolean;
   /** Herido en el suelo, esperando que lo levanten */
   down?: boolean;
+  aiming?: boolean;
+  /** Colgado del cable */
+  zip?: boolean;
+  /** Hacia dónde apunta en vertical, en radianes; positivo, abajo */
+  pitch?: number;
   /** 0 terminó, 1 fuera de juego por ahora (herido o volviendo por el cable) */
   hp: number;
   score: number;
@@ -243,6 +248,9 @@ export interface NetStateMessage {
   crouching: boolean;
   moving: boolean;
   down: boolean;
+  aiming: boolean;
+  zip: boolean;
+  pitch: number;
   hp: number;
   score: number;
   arm?: number;

@@ -36,6 +36,7 @@ export interface InputState {
 
 /** Inclinación de la cámara con la que la mira queda a la altura del pecho de un rival */
 const LEVEL_PITCH = 0.05;
+export const zipYaw = ({ a, b }: Zipline): number => Math.atan2(b[0] - a[0], b[2] - a[2]);
 /** `pitch` es el ángulo real de la mirada: positivo mira abajo. Alcanza terrazas y balcones cercanos. */
 const PITCH_UP = -0.87;
 const PITCH_DOWN = 0.9;
@@ -599,13 +600,8 @@ export class PlayerController {
       slamming: this.isSlamming,
       doubleJumpEdge,
       pitch: this.pitch,
+      cable: this.zip ? zipYaw(this.zip) - this.rig.root.rotation.y : undefined,
     });
-
-    // Colgado del cable: el brazo libre va arriba
-    if (this.zip) {
-      this.rig.leftArm.rotation.set(-Math.PI * 0.97, 0, 0);
-      this.rig.elbowL.rotation.x = -0.1;
-    }
 
     const targetFov = this.isAiming
       ? adsFov
@@ -692,7 +688,8 @@ export class PlayerController {
 
     this.vFocus.set(
       this.position.x + this.vCamRight.x * shoulderRight,
-      this.position.y + camHeight + feelCamY - Math.abs(this.leanAmount) * 0.08,
+      // Colgado del cable el cuerpo va más alto, y la mirada con él
+      this.position.y + camHeight + (this.zip ? this.rig.bodyGroup.position.y : 0) + feelCamY - Math.abs(this.leanAmount) * 0.08,
       this.position.z + this.vCamRight.z * shoulderRight,
     );
 

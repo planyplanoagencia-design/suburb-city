@@ -415,14 +415,17 @@ export class Hub {
       p.crouching = Boolean(msg.crouching);
       p.moving = Boolean(msg.moving);
       p.down = Boolean(msg.down);
+      p.aiming = Boolean(msg.aiming);
+      p.zip = Boolean(msg.zip);
+      p.pitch = r2(num(msg.pitch, -1, 1));
       p.hp = Math.ceil(num(msg.hp, 0, 100, 100));
       p.score = Math.round(num(msg.score, 0, 999));
       p.arm = Math.round(num(msg.arm, 0, 3));
       p.w = safeId(msg.w);
       entry.lastState = Date.now();
       entry.dirty = true;
-      const flags = (p.parachuting ? 1 : 0) | (p.crouching ? 2 : 0) | (p.moving ? 4 : 0) | (p.down ? 8 : 0);
-      entry.row = [conn.id, p.x, p.y, p.z, p.rotY, flags, p.hp, p.score, p.arm, p.w];
+      const flags = (p.parachuting ? 1 : 0) | (p.crouching ? 2 : 0) | (p.moving ? 4 : 0) | (p.down ? 8 : 0) | (p.aiming ? 16 : 0) | (p.zip ? 32 : 0);
+      entry.row = [conn.id, p.x, p.y, p.z, p.rotY, flags, p.hp, p.score, p.arm, p.w, p.pitch]; // lo nuevo va al final: la web anterior no lo lee
       if (!vs) return;
       if (vs.out.has(conn.id)) p.hp = entry.row[6] = 0;
       if (stood && p.hp <= 1 && !vs.over) this.broadcast(room, entry.match, versusFell(vs, entry));

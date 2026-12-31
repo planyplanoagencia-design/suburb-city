@@ -135,7 +135,7 @@ export class MultiplayerClient {
         this.callbacks.onPlayersChanged(this.remotePlayers);
         this.callbacks.onMissionEvent(msg.player.name, 'se unió a la sala del barrio');
       } else if (msg.type === 'ps' && Array.isArray(msg.p)) {
-        for (const [id, x, y, z, rotY, flags, hp, score, arm, w] of msg.p) {
+        for (const [id, x, y, z, rotY, flags, hp, score, arm, w, pitch] of msg.p) {
           const existing = this.remotePlayers.get(id);
           if (!existing) continue;
           existing.x = x;
@@ -146,6 +146,9 @@ export class MultiplayerClient {
           existing.crouching = (flags & 2) !== 0;
           existing.moving = (flags & 4) !== 0;
           existing.down = (flags & 8) !== 0;
+          existing.aiming = (flags & 16) !== 0;
+          existing.zip = (flags & 32) !== 0;
+          existing.pitch = pitch ?? 0; // el servidor anterior no lo manda
           existing.hp = hp;
           existing.score = score;
           existing.arm = arm;
@@ -228,7 +231,8 @@ export class MultiplayerClient {
     if (!this.pendingJoin || now - this.lastSendAt < 100) return;
     this.lastSendAt = now;
     // Quieto no hace falta repetir la posición diez veces por segundo; una sí, para seguir presente
-    const text = JSON.stringify(state);
+    // Mover solo la mira en vertical no adelanta el envío: ese dato viaja con el siguiente
+    const text = JSON.stringify({ ...state, pitch: 0 });
     if (text === this.lastState && now - this.lastStateAt < 1000) return;
     this.lastState = text;
     this.lastStateAt = now;
