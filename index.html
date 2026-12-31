@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#0d1520" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>SUBURB CITY — La 20 y Chambers Online</title>
+    <title>SUBURB CITY — La 20 y Chambers</title>
   </head>
   <body>
     <div id="app">
@@ -17,19 +17,19 @@
       <canvas id="game-canvas"></canvas>
 
       <!-- Pantalla de Lobby y Creador de Personaje -->
-      <div id="lobby-screen" class="overlay-screen">
+      <div id="lobby-screen" class="overlay-screen no-online">
         <div class="lobby-layout">
           <div class="lobby-header">
             <div class="brand-badge">
               <span class="brand-tag">GUAYAQUIL • SUBURBIO</span>
               <h1>SUBURB <span>CITY</span></h1>
-              <p class="brand-sub">Sector Calle 20 y Chambers • Prototipo Web Online Ultra-Ligero</p>
+              <p class="brand-sub">Sector Calle 20 y Chambers</p>
             </div>
             <div class="header-right-tools">
               <button id="btn-open-stats" class="stats-open-btn" type="button">📊 Pruebas</button>
               <div id="net-status-pill" class="status-pill offline">
                 <span class="dot"></span>
-                <span id="net-status-text">Modo Local / Buscando Sala...</span>
+                <span id="net-status-text">Juegas con bots</span>
               </div>
             </div>
           </div>
@@ -159,11 +159,11 @@
               </div>
 
               <div class="panel-section">
-                <div class="field-label">3. MODO DE JUEGO Y SALA ONLINE</div>
+                <div class="field-label">3. MODO DE JUEGO</div>
                 <div class="mode-toggle-row">
                   <button id="btn-mode-squad" class="mode-btn active" type="button">
                     <strong>EQUIPO (ESCUADRA)</strong>
-                    <small>Juega con el barrio</small>
+                    <small>Con 3 compañeros</small>
                   </button>
                   <button id="btn-mode-solo" class="mode-btn" type="button">
                     <strong>SOLO</strong>
@@ -172,7 +172,7 @@
                 </div>
 
                 <div class="room-row">
-                  <div class="room-field">
+                  <div class="room-field room-code-field">
                     <label for="room-code-input">Código de sala</label>
                     <input id="room-code-input" type="text" maxlength="12" value="BARRIO-20" />
                   </div>
@@ -197,7 +197,7 @@
               </div>
 
               <button id="btn-start-match" class="start-btn" type="button">
-                LANZARSE EN PARACAÍDAS A LA 20 Y CHAMBERS ▶
+                JUGAR EN LA 20 Y CHAMBERS ▶
               </button>
               <p class="controls-mini-hint">
                 PC: WASD mover • Mouse/←→ 360° • Clic Izq/F disparar • Clic Der Mira • G Pared Gloo • 1/2 Arma • E recoger/vehículo • R recargar • Q dron

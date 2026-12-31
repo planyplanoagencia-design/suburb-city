@@ -8,8 +8,9 @@ export function groundAt(x: number, z: number, currentY: number, surfaces: Walka
     const s = surfaces[i];
     if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
     let sy = s.y;
-    if (s.rampAxis === 'z' && s.rampMinY !== undefined && s.rampMaxY !== undefined) {
-      const t = Math.min(1, Math.max(0, (z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)));
+    if (s.rampAxis && s.rampMinY !== undefined && s.rampMaxY !== undefined) {
+      const along = s.rampAxis === 'x' ? (x - s.minX) / (s.maxX - s.minX) : (z - s.minZ) / (s.maxZ - s.minZ);
+      const t = Math.min(1, Math.max(0, along));
       sy = s.rampMinY + (s.rampMaxY - s.rampMinY) * (s.rampDir === -1 ? 1 - t : t);
     }
     if (sy <= currentY + 1.05 && sy > bestY) bestY = sy;
@@ -75,7 +76,7 @@ export function unstick(
   const hit = blockedBy(p.x, p.z, p.y, radius, colliders);
   if (!hit) return false;
   const limit = MAP_HALF_SIZE - 3;
-  for (let r = 0.1; r < 60; r += r < 1.5 ? 0.1 : 0.5) {
+  for (let r = 0.1; r < 110; r += r < 1.5 ? 0.1 : 0.5) {
     // Lejos o desde el agua se pide más espacio, para no caer en una rendija sin salida
     const clearance = hit.tag === 'water' || r > 1.5 ? 0.9 : radius;
     for (let a = 0; a < 16; a++) {

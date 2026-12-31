@@ -34,6 +34,9 @@ const net = new MultiplayerClient({
   onStatusChange(connected, label) {
     lobby.setNetworkStatus(connected, label);
   },
+  onOnlineAvailable(available) {
+    lobby.setOnlineAvailable(available);
+  },
   onPlayersChanged(players) {
     engine.syncRemotePlayers(players);
   },

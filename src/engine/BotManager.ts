@@ -278,6 +278,8 @@ export class BotManager {
     let bestScore = maxAngle;
     const camPos = camera.position;
     const camDir = this.vCamDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    const camYaw = Math.atan2(camDir.x, camDir.z);
+    const camRise = Math.asin(THREE.MathUtils.clamp(camDir.y, -1, 1));
     const toBot = this.vToBot;
 
     for (const b of this.bots) {
@@ -286,8 +288,11 @@ export class BotManager {
       const dist = toBot.length();
       if (dist > 68 || dist < 1.5) continue;
       toBot.divideScalar(dist);
-      const angle = Math.acos(THREE.MathUtils.clamp(camDir.dot(toBot), -1, 1));
-      // Nunca ayuda a apuntar a alguien detrás de pared o cortina de humo
+      const side = Math.atan2(toBot.x, toBot.z) - camYaw;
+      const rise = Math.asin(THREE.MathUtils.clamp(toBot.y, -1, 1)) - camRise;
+      // De lado exige apuntar; de alto perdona más, que es lo difícil con el pulgar
+      const angle = Math.hypot(Math.atan2(Math.sin(side), Math.cos(side)), rise / 2.4);
+      // Nunca ayuda a apuntar a alguien que está detrás de pared o cortina de humo
       if (angle < bestScore && rayWorld(camPos, toBot, dist, colliders) >= dist - 0.5) {
         this.vAim.set(b.pos.x, b.pos.y + 1.05, b.pos.z);
         if (isSmokeBlocked && isSmokeBlocked(camPos, this.vAim)) continue;

@@ -2,6 +2,8 @@ import { CharacterAppearance, ClientToServerMessage, GameMode, RemotePlayerState
 
 export interface MultiplayerCallbacks {
   onStatusChange: (connected: boolean, label: string) => void;
+  /** Hay (o no) un servidor que responde: sin él no se ofrecen salas */
+  onOnlineAvailable: (available: boolean) => void;
   onPlayersChanged: (players: Map<string, RemotePlayerState>) => void;
   onMissionEvent: (senderName: string, text: string) => void;
   /** Mensajes de la partida compartida (solo con servidor en tiempo real) */
@@ -11,12 +13,14 @@ export interface MultiplayerCallbacks {
 }
 
 export type MatchMessage = { type: string; [key: string]: any };
+const OFFLINE_LABEL = 'Juegas con bots';
 const MATCH_TYPES = new Set(['match', 'host', 'bots', 'bot_shot', 'bot_hp', 'shot', 'objective', 'gloo', 'gloo_hit', 'loot', 'veh', 'veh_taken']);
 
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private connected = false;
   private cloudMode = false;
+  private probing = false;
   private localId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   private remotePlayers = new Map<string, RemotePlayerState>();
   private lastSendAt = 0;
@@ -30,17 +34,9 @@ export class MultiplayerClient {
     const isHttps = window.location.protocol === 'https:';
     const host = window.location.hostname || 'localhost';
 
-    // En Netlify (HTTPS sin WS dedicado), activar Salas Online en la Nube (/api/room)
+    // Web HTTPS sin WS dedicado: hay salas en la nube solo si /api/room contesta
     if (isHttps && !envUrl) {
-      if (host.endsWith('.netlify.app')) {
-        this.cloudMode = true;
-        this.connected = true;
-        this.callbacks.onStatusChange(true, 'Online Nube • Sala Global del Barrio');
-      } else {
-        this.cloudMode = false;
-        this.connected = false;
-        this.callbacks.onStatusChange(true, 'Web Oficial • 12 Jugadores en La 20 y Chambers');
-      }
+      void this.probeCloud();
       return;
     }
 
@@ -50,17 +46,18 @@ export class MultiplayerClient {
 
     const protocol = isHttps ? 'wss:' : 'ws:';
     const url = envUrl || `${protocol}//${host}:8080`;
-    this.callbacks.onStatusChange(false, 'Conectando servidor online...');
+    this.callbacks.onStatusChange(false, OFFLINE_LABEL);
 
     try {
       this.ws = new WebSocket(url);
     } catch {
-      this.callbacks.onStatusChange(false, 'Modo Local (Listo para jugar)');
+      this.callbacks.onStatusChange(false, OFFLINE_LABEL);
       return;
     }
 
     this.ws.onopen = () => {
       this.connected = true;
+      this.callbacks.onOnlineAvailable(true);
       this.callbacks.onStatusChange(true, 'Online conectado');
       if (this.pendingJoin) {
         this.send({
@@ -120,6 +117,7 @@ export class MultiplayerClient {
     this.ws.onclose = () => {
       const wasConnected = this.connected;
       this.connected = false;
+      this.callbacks.onOnlineAvailable(false);
       if (wasConnected) {
         this.remotePlayers.clear();
         this.callbacks.onPlayersChanged(this.remotePlayers);
@@ -127,12 +125,32 @@ export class MultiplayerClient {
         // Corte de Wi-Fi o datos: volver a entrar a la misma sala
         setTimeout(() => this.connect(), 3000);
       }
-      this.callbacks.onStatusChange(false, 'Modo Local (Listo para jugar)');
+      this.callbacks.onStatusChange(false, OFFLINE_LABEL);
     };
 
     this.ws.onerror = () => {
-      this.callbacks.onStatusChange(false, 'Modo Local (Listo para jugar)');
+      this.callbacks.onStatusChange(false, OFFLINE_LABEL);
     };
+  }
+
+  /** Una web estática (GitHub Pages) no contesta JSON aquí: se juega con bots, sin prometer online */
+  private async probeCloud(): Promise<void> {
+    if (this.probing) return;
+    this.probing = true;
+    this.callbacks.onStatusChange(false, OFFLINE_LABEL);
+    let ok = false;
+    try {
+      const data = await (await fetch('/api/room')).json();
+      ok = typeof data?.ok === 'boolean';
+    } catch {
+      ok = false;
+    }
+    this.probing = false;
+    if (!ok) return;
+    this.cloudMode = true;
+    this.connected = true;
+    this.callbacks.onOnlineAvailable(true);
+    this.callbacks.onStatusChange(true, 'Online listo para conectar');
   }
 
   public joinRoom(roomCode: string, mode: GameMode, appearance: CharacterAppearance): void {

@@ -22,6 +22,10 @@ import { HudUI } from '../ui/HudUI';
 import { MinimapUI } from '../ui/MinimapUI';
 import { TouchControls } from '../ui/TouchControls';
 
+/** Tramo del vuelo en que se puede saltar: del Callejón de Chambers (tu bando) hasta La 19 (rivales) */
+const PLANE_FIRST = 0.05;
+const PLANE_LAST = 0.75;
+
 export class GameEngine {
   private readonly canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
@@ -58,8 +62,8 @@ export class GameEngine {
   private planePropR: THREE.Mesh;
   private planeProgress = 0;
   private planeActive = false;
-  private readonly planeStart = new THREE.Vector3(-48, 38, -31);
-  private readonly planeEnd = new THREE.Vector3(48, 38, 12);
+  private readonly planeStart = new THREE.Vector3(-78, 38, 12);
+  private readonly planeEnd = new THREE.Vector3(74, 38, 0);
   private readonly planePos = new THREE.Vector3();
 
   private localRig: AvatarRig | null = null;
@@ -94,6 +98,7 @@ export class GameEngine {
   private matchStartTime = 0;
   private fpsAccum = 0;
   private fpsSamples = 0;
+  private emptyTimer = 0;
 
   private bolts: Array<{ mesh: THREE.Mesh; vel: THREE.Vector3; life: number }> = [];
   private freeBolts: THREE.Mesh[] = [];
@@ -183,7 +188,7 @@ export class GameEngine {
     this.scene.add(this.vehicleSystem.group);
     this.scene.add(this.throwables.group);
     this.scene.add(this.impactFX.group);
-    this.minimap.setMapData(this.mapData.buildingsForMinimap, this.mapData.pois);
+    this.minimap.setMapData(this.mapData.buildingsForMinimap, this.mapData.pois, this.mapData.minimapBase);
 
     // Construir avión táctico de despliegue
     const builtPlane = this.buildPlaneMesh();
@@ -239,7 +244,7 @@ export class GameEngine {
     this.inv = {
       slots: [{ def: WEAPONS.m4_suburbio, magAmmo: WEAPONS.m4_suburbio.magSize }, null],
       activeSlot: 0,
-      reserveAmmo: 90,
+      reserveAmmo: 120,
       medkits: 2,
       glooWalls: 2,
       bagLevel: 1,
@@ -253,6 +258,7 @@ export class GameEngine {
     this.impactFX.reset();
     this.wasSliding = false;
 
+    this.emptyTimer = 0;
     this.kills = 0;
     this.headshots = 0;
     this.damageDealt = 0;
@@ -271,7 +277,7 @@ export class GameEngine {
     this.vehicleSystem.spawnAll(this.mapData.vehicleSpawns);
 
     // Iniciar vuelo del avión táctico sobre Guayaquil
-    this.planeProgress = 0.05;
+    this.planeProgress = PLANE_FIRST;
     this.planeActive = true;
     this.planePos.lerpVectors(this.planeStart, this.planeEnd, this.planeProgress);
     this.planeGroup.position.copy(this.planePos);
@@ -598,7 +604,7 @@ export class GameEngine {
 
     // Animar agua del Estero Salado
     const waterMat = this.mapData.waterMesh.material as THREE.MeshLambertMaterial;
-    if (waterMat.map) waterMat.map.offset.y += dt * 0.08;
+    if (waterMat.map) waterMat.map.offset.y += dt * 0.03;
 
     const input = this.controls.consumeInput(dt);
 
@@ -612,7 +618,7 @@ export class GameEngine {
 
       if (this.controller.isInPlane) {
         this.controller.updatePlaneCamera(dt, input, this.planePos, this.camera);
-        if (input.jumpPressed || this.planeProgress >= 0.85) {
+        if (input.jumpPressed || this.planeProgress >= PLANE_LAST) {
           this.triggerPlaneJump();
         }
       }
@@ -875,6 +881,8 @@ export class GameEngine {
       }
     }
 
+    this.updateEmptyAmmo(dt, airDropping);
+
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
     if (input.fireHeld && this.fireCooldown <= 0 && !airDropping && !this.controller.droneMode && !drivingVeh) {
       this.handleFire();
@@ -968,7 +976,11 @@ export class GameEngine {
       const h = Math.max(0, this.controller.position.y);
       const baseScale = Math.max(0.28, 1 - h * 0.055);
       const airFade = this.controller.isAirborne ? 0.7 : 1.0;
-      this.fakeShadow.position.set(this.controller.position.x, 0.02, this.controller.position.z);
+      this.fakeShadow.position.set(
+        this.controller.position.x,
+        this.controller.isAirborne ? 0.08 : this.controller.position.y + 0.08, // por encima del asfalto y de las losas
+        this.controller.position.z,
+      );
       this.fakeShadow.scale.set(baseScale, baseScale, 1);
       (this.fakeShadow.material as THREE.MeshBasicMaterial).opacity = 0.55 * airFade;
     }
@@ -1044,7 +1056,7 @@ export class GameEngine {
     this.hud.showMatchEnd(
       victory,
       this.settings.appearance.name,
-      this.settings.roomCode,
+      this.net.isConnected() && this.settings.mode === 'squad' ? this.settings.roomCode : '',
       this.kills,
       this.headshots,
       this.damageDealt,
@@ -1084,6 +1096,25 @@ export class GameEngine {
         leanForward: rp.moving ? 1 : 0,
       });
     }
+  }
+
+  /** Nadie se queda sin poder jugar: al agotar todo, llega munición a los 3 segundos */
+  private updateEmptyAmmo(dt: number, airDropping: boolean): void {
+    if (airDropping || this.matchEnded || this.inv.reserveAmmo > 0 || this.getActiveWeaponSlot().magAmmo > 0) {
+      this.emptyTimer = 0;
+      return;
+    }
+    const other = this.inv.activeSlot === 0 ? 1 : 0;
+    if ((this.inv.slots[other]?.magAmmo ?? 0) > 0) {
+      this.selectWeaponSlot(other);
+      return;
+    }
+    if (this.emptyTimer === 0) this.hud.showToast('¡Sin balas! Llega munición en 3 segundos', 2.6);
+    this.emptyTimer += dt;
+    if (this.emptyTimer < 3) return;
+    this.emptyTimer = 0;
+    this.inv.reserveAmmo = 30;
+    this.handleReload();
   }
 
   private handleReload(): void {

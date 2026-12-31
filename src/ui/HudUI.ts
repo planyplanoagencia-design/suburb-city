@@ -191,10 +191,9 @@ export class HudUI {
       <div><span>Eliminaciones</span><strong>${kills} (${headshots} ★)</strong></div>
       <div><span>Daño Total</span><strong>${Math.round(damageDealt)}</strong></div>
       <div><span>Objetivos</span><strong>${targets}/4</strong></div>
-      <div><span>Sala</span><strong>${esc(roomCode)}</strong></div>
+      <div><span>${roomCode ? 'Sala' : 'Modo'}</span><strong>${esc(roomCode || 'Con bots')}</strong></div>
     `;
     this.playtestFeedback.prepareForMatchEnd({
-      playerName,
       victory,
       kills,
       headshots,
@@ -332,7 +331,7 @@ export class HudUI {
       this.promptTextEl.textContent = 'Sobrevolando Guayaquil • Presiona [ESPACIO] o SALTAR DEL AVIÓN';
     } else if (isFreefalling) {
       this.promptEl.classList.remove('hidden');
-      this.promptTextEl.textContent = 'CAÍDA LIBRE • Dirige hacia La 20 y Chambers, Cancha o Estero';
+      this.promptTextEl.textContent = 'CAÍDA LIBRE • Dirige hacia el Callejón, la 20, la 19 o la Cancha';
     } else if (isParachuting) {
       this.promptEl.classList.remove('hidden');
       this.promptTextEl.textContent = 'EN PARACAÍDAS • Aterriza en calle o terraza';

@@ -1,19 +1,50 @@
 import { MAP_HALF_SIZE } from '../config/constants';
 import { BotEntity } from '../engine/BotManager';
+import type { MinimapBase } from '../engine/SuburbMapBuilder';
 import { LootItem, MissionTarget, PoiLabel, RemotePlayerState, SafeZoneState } from '../types/game';
 
 export class MinimapUI {
   private readonly canvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
   private readonly ctx = this.canvas.getContext('2d')!;
-  private buildings: Array<{ x: number; z: number; w: number; d: number; color: string }> = [];
+  /** El barrio no cambia: se pinta una vez y luego solo se copia */
+  private readonly base = document.createElement('canvas');
   private pois: PoiLabel[] = [];
 
   public setMapData(
     buildings: Array<{ x: number; z: number; w: number; d: number; color: string }>,
     pois: PoiLabel[],
+    map: MinimapBase,
   ): void {
-    this.buildings = buildings;
     this.pois = pois;
+    const w = (this.base.width = this.canvas.width);
+    const h = (this.base.height = this.canvas.height);
+    const c = this.base.getContext('2d')!;
+    const scale = w / (MAP_HALF_SIZE * 2);
+    c.fillStyle = '#2b3340';
+    c.fillRect(0, 0, w, h);
+    c.setTransform(scale, 0, 0, scale, w / 2, h / 2);
+
+    c.fillStyle = '#1d7f86';
+    c.beginPath();
+    c.moveTo(-130, -130);
+    for (const [x, z] of map.shore) c.lineTo(x, z);
+    c.lineTo(130, -130);
+    c.fill();
+
+    for (const b of buildings) {
+      c.fillStyle = '#5d6877';
+      c.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+    }
+    c.fillStyle = '#c3c9d1';
+    for (const r of map.roads) {
+      c.save();
+      c.translate(r.x, r.z);
+      c.rotate(-(r.rot ?? 0));
+      c.fillRect(-r.w / 2, -r.d / 2, r.w, r.d);
+      c.restore();
+    }
+    c.fillStyle = '#3f9a74';
+    c.fillRect(map.court.x - map.court.w / 2, map.court.z - map.court.d / 2, map.court.w, map.court.d);
   }
 
   public render(
@@ -35,48 +66,16 @@ export class MinimapUI {
     const toX = (wx: number) => w / 2 + wx * scale;
     const toY = (wz: number) => h / 2 + wz * scale;
 
-    // Fondo urbano
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(this.base, 0, 0);
 
-    // Estero Salado en el borde NORTE (z=-62..-41.5, dejando franja para las casas del Callejón)
-    ctx.fillStyle = '#0e7490';
-    ctx.fillRect(0, 0, w, toY(-41.5));
-
-    // Calles reales compactas: Chambers pavimentada, Callejón terroso, Jaime Puig, La 20 y La 19
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(toX(-29), toY(-36.3), 91 * scale, 10.6 * scale); // Chambers (este de La 20)
-    ctx.fillRect(0, toY(21.1), w, 9.8 * scale); // Jaime Puig Arosemena
-    ctx.fillRect(toX(-29.1), toY(-41.5), 10.2 * scale, h); // Calle 20 (Genaro Cucalón)
-    ctx.fillRect(toX(18.9), toY(-41.5), 10.2 * scale, h); // Calle 19 (Samborondón)
-
-    // Callejón de Chambers (tierra/ripio al oeste de La 20 — Base Bando Aliado)
-    ctx.fillStyle = '#8b806c';
-    ctx.fillRect(toX(-58), toY(-36.1), 29 * scale, 10.2 * scale);
-
-    // Pasajes cruzando La Cuadra del Medio (entre 19 y 20)
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(toX(-21), toY(-4.2), 42 * scale, 4.4 * scale);
-    ctx.fillRect(toX(-2.2), toY(-28.5), 4.4 * scale, 52 * scale);
-
-    // Cancha de Indor del Barrio (x=0, z=43, 17×13)
-    ctx.fillStyle = '#0284c7';
-    ctx.fillRect(toX(-8.5), toY(36.5), 17 * scale, 13 * scale);
-
-    // Casas
-    for (const b of this.buildings) {
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(toX(b.x - b.w / 2), toY(b.z - b.d / 2), b.w * scale, b.d * scale);
-    }
-
-    // Ruta del avión si sigue volando (desde Callejón de Chambers cruzando La Cuadra hacia La 19)
+    // Ruta del avión si sigue volando
     if (planePos) {
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.7)';
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(toX(-48), toY(-31));
-      ctx.lineTo(toX(48), toY(12));
+      ctx.moveTo(toX(-78), toY(12));
+      ctx.lineTo(toX(74), toY(0));
       ctx.stroke();
       ctx.setLineDash([]);
     }

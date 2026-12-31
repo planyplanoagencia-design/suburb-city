@@ -180,6 +180,11 @@ export class LobbyUI {
     this.netText.textContent = text;
   }
 
+  /** Sin servidor no se muestra el código de sala: no llevaría a ninguna parte */
+  public setOnlineAvailable(available: boolean): void {
+    this.lobbyEl.classList.toggle('no-online', !available);
+  }
+
   public show(): void {
     this.active = true;
     this.lobbyEl.classList.remove('hidden');

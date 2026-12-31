@@ -1,5 +1,4 @@
 export interface MatchTelemetry {
-  playerName: string;
   victory: boolean;
   kills: number;
   headshots: number;
@@ -35,6 +34,7 @@ export class PlaytestFeedback {
   private readonly statsBody = document.getElementById('playtest-stats-body')!;
 
   constructor() {
+    this.forgetSavedNames();
     document.getElementById('btn-open-stats')?.addEventListener('click', () => this.openStatsModal());
     document.getElementById('btn-close-stats')?.addEventListener('click', () => {
       this.statsModal.classList.add('hidden');
@@ -110,7 +110,7 @@ export class PlaytestFeedback {
     const opin = r.tags.length > 0 ? r.tags.join(', ') : 'Sin etiqueta';
     const text =
       `🎮 SUBURB CITY — Prueba del Barrio\n` +
-      `Jugador: ${r.playerName} (${r.device})\n` +
+      `Equipo: ${r.device}\n` +
       `Resultado: ${r.victory ? 'BOOYAH!' : 'Ronda'} • Bajas: ${r.kills} (Críticos: ${r.headshots})\n` +
       `FPS prom: ${Math.round(r.avgFps)} • Paredes Gloo: ${r.glooUsed} • Vehículo: ${r.droveVehicle ? 'Sí' : 'No'}\n` +
       `Opinión: ${opin}`;
@@ -146,6 +146,18 @@ export class PlaytestFeedback {
       `;
     }
     this.statsModal.classList.remove('hidden');
+  }
+
+  /** Las primeras versiones guardaban el nombre del jugador: se borra de lo ya guardado */
+  private forgetSavedNames(): void {
+    const list = this.loadHistory() as Array<MatchTelemetry & { playerName?: string }>;
+    if (!list.some((r) => r.playerName !== undefined)) return;
+    for (const r of list) delete r.playerName;
+    try {
+      localStorage.setItem(STORAGE_KEY_PLAYTESTS, JSON.stringify(list));
+    } catch {
+      // Ignorar si storage lleno
+    }
   }
 
   private loadHistory(): MatchTelemetry[] {

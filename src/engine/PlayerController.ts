@@ -30,6 +30,9 @@ export interface InputState {
   jumpEdge?: boolean;
 }
 
+/** Inclinación de la cámara con la que la mira queda a la altura del pecho de un rival */
+const LEVEL_PITCH = 0.15;
+
 export class PlayerController {
   public position = new THREE.Vector3(0, 56, 0);
   public velocityY = 0;
@@ -67,6 +70,8 @@ export class PlayerController {
   private recoilPitch = 0;
   private extRecoilPitch = 0;
   private extRecoilYaw = 0;
+  private levelTimer = 0;
+  private turnedInPlane = false;
   private currentFov = 65;
   private readonly movementFeel = new MovementFeel();
   private dronePosition = new THREE.Vector3();
@@ -98,7 +103,10 @@ export class PlayerController {
     this.velX = 0;
     this.velZ = 0;
     this.velocityY = 0;
-    this.yaw = 0;
+    // Mirando hacia el cruce: empujar el joystick adelante lleva al centro del barrio
+    this.yaw = Math.atan2(planePos.x, planePos.z);
+    this.levelTimer = 0;
+    this.turnedInPlane = false;
     this.pitch = 0.42;
     this.isGrounded = false;
     this.isInPlane = true;
@@ -129,6 +137,8 @@ export class PlayerController {
     this.isParachuting = false;
     this.position.set(planePos.x, planePos.y - 3, planePos.z);
     this.velocityY = -13;
+    // Si ya pasó el cruce y no eligió hacia dónde mirar, cae de cara al barrio y no al borde
+    if (!this.turnedInPlane && Math.hypot(planePos.x, planePos.z) > 15) this.yaw = Math.atan2(planePos.x, planePos.z);
     this.rig.root.visible = true;
     this.rig.root.position.copy(this.position);
   }
@@ -169,6 +179,7 @@ export class PlayerController {
   ): void {
     this.position.copy(planePos);
     this.yaw -= input.lookDeltaX * 0.0038;
+    if (Math.abs(input.lookDeltaX) > 1) this.turnedInPlane = true;
     this.pitch = THREE.MathUtils.clamp(this.pitch + input.lookDeltaY * 0.003, 0.25, 1.15);
 
     // Cámara detrás y arriba del avión mostrando TANTO el avión como toda la ciudad de Guayaquil abajo
@@ -195,6 +206,11 @@ export class PlayerController {
     this.yaw += yawDelta;
     this.pitch = THREE.MathUtils.clamp(this.pitch + input.lookDeltaY * 0.0036 * sensMult, -0.45, 1.1);
     this.recoilPitch = THREE.MathUtils.damp(this.recoilPitch, 0, 12, dt);
+    // Al aterrizar la mira sube del piso al frente, salvo que el jugador ya la esté moviendo
+    if (this.levelTimer > 0) {
+      this.levelTimer = Math.abs(input.lookDeltaY) > 1 ? 0 : this.levelTimer - dt;
+      this.pitch = THREE.MathUtils.damp(this.pitch, LEVEL_PITCH, 9, dt);
+    }
 
     if (this.droneMode) {
       this.updateDroneCamera(dt, input, camera);
@@ -288,6 +304,7 @@ export class PlayerController {
         this.isParachuting = false;
         this.isGrounded = true;
         this.velocityY = 0;
+        if (this.pitch > LEVEL_PITCH) this.levelTimer = 0.8;
         unstick(this.position, this.radius, colliders, surfaces); // cayó en el agua o contra una pared
       }
     } else {
@@ -489,7 +506,7 @@ export class PlayerController {
     this.vCamForward.set(-Math.sin(effectiveYaw), 0, -Math.cos(effectiveYaw));
     this.vCamRight.set(Math.cos(effectiveYaw), 0, -Math.sin(effectiveYaw));
 
-    const camDist = this.isFreefalling || this.isParachuting ? 7.0 : this.isAiming ? 2.35 : input.fireHeld ? 3.4 : 4.55;
+    const camDist = this.isFreefalling || this.isParachuting ? 7.0 : this.isAiming ? 2.35 : input.fireHeld ? 4.3 : 5.2;
     const baseHead = this.rig.cameraHeadOffset ?? 1.72;
     const camHeight =
       this.isFreefalling || this.isParachuting

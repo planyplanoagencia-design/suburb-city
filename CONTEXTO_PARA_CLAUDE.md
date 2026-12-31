@@ -10,7 +10,7 @@
 ---
 
 ## Rutas, URLs y Despliegue
-- **Carpeta local en PC Windows:** `C:\Users\LuisFer\.gemini\antigravity\scratch\suburb-city`
+- **Carpeta local en PC Windows:** `%USERPROFILE%\.gemini\antigravity\scratch\suburb-city`
 - **URL pública en vivo (Netlify):** https://suburb-city-gye.netlify.app
 - **Netlify Team:** `plan-yplano`
 - **Netlify Project / Site ID:** `42ec46cf-9425-4f41-a367-5daed39b31d8`

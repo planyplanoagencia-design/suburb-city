@@ -1,25 +1,31 @@
 import * as THREE from 'three';
 import { MAP_HALF_SIZE } from '../config/constants';
 import { BoxCollider, PoiLabel, WalkableSurface } from '../types/game';
-import {
-  getAlleyConcreteTexture,
-  getAsphaltTexture,
-  getAwningTexture,
-  getBarredDoorTexture,
-  getCourtTexture,
-  getDatsunTailgateTexture,
-  getDirtAlleyTexture,
-  getEsteroWaterTexture,
-  getHouseWallTexture,
-  getIronGateTexture,
-  getShopShutterTexture,
-  getSidewalkTexture,
-  getStoneWainscotWallTexture,
-  getWindowGrilleTexture,
-  getZincRoofTexture,
-  makeSignTexture,
-} from './ProceduralTextures';
+import { esteroTexture, FACADE, seeded, SignDef } from './BarrioTextures';
+import { ANGLE, BarrioKit, Facing, House } from './HouseBuilder';
 import type { VehicleKind } from './VehicleSystem';
+
+/*
+ * SECTOR REAL: calles 19 y 20 con Chambers, Suburbio de Guayaquil.
+ *
+ * Trazado tomado de OpenStreetMap (© colaboradores de OpenStreetMap, ODbL), a escala ~72 %:
+ *   Chambers x La 20  -2.21198, -79.91964   ->  (-34, 0)
+ *   Chambers x La 19  -2.21254, -79.91902   ->  ( 34, 0)
+ *   Jaime Puig Arosemena, la paralela       ->  z = 78
+ * Giro: +X va al sureste por Chambers y -Z al noreste, hacia el Estero Salado.
+ * La 20 termina en Chambers (T). La 19 la cruza y muere cerca del Estero.
+ * Pasando la 20, Chambers se angosta, pierde el asfalto y se desvía: es el callejón.
+ *
+ * Fachadas inspiradas en lo que se ve desde la calle. Nombres de negocios inventados.
+ * Para jugar se añadieron: pasajes entre casas, cancha en el patio central y muelle.
+ */
+
+export interface MinimapBase {
+  roads: Array<{ x: number; z: number; w: number; d: number; rot?: number }>;
+  /** Orilla del Estero: el agua queda hacia -Z */
+  shore: Array<[number, number]>;
+  court: { x: number; z: number; w: number; d: number };
+}
 
 export interface MapBuildResult {
   group: THREE.Group;
@@ -31,1007 +37,738 @@ export interface MapBuildResult {
   vehicleSpawns: Array<{ x: number; z: number; rotY: number; kind: VehicleKind }>;
   pois: PoiLabel[];
   buildingsForMinimap: Array<{ x: number; z: number; w: number; d: number; color: string }>;
+  minimapBase: MinimapBase;
   waterMesh: THREE.Mesh;
 }
 
-interface HouseSpec {
-  x: number;
-  z: number;
-  w: number;
-  d: number;
-  floors: 1 | 2;
-  color: string;
-  isBlock?: boolean;
-  stoneWainscot?: boolean;
-  hasPergola?: boolean;
-  blackGateFace?: 'n' | 's' | 'e' | 'w';
-  shopSign?: string;
-  shopFace?: 'n' | 's' | 'e' | 'w';
-  awningAlt?: boolean;
-  balconyFace?: 'n' | 's' | 'e' | 'w';
-  zincOverhangFace?: 'n' | 's' | 'e' | 'w';
-  climbableStairs?: 'east' | 'west';
-  hasTank?: boolean;
-  hasAntenna?: boolean;
-}
+const X20 = -34;
+const X19 = 34;
+const Z_ARO = 78;
+const HALF = 6.6; // del eje de la calle a la fachada
+const ROAD = 8.4;
+const N_LINE = -HALF;
+const S_LINE = HALF;
+const EDGE = MAP_HALF_SIZE;
 
-/**
- * Mapa compacto y fiel al Suburbio real de Guayaquil (124×124 m, 2 barrios enfrentados):
- * - Norte (z=-62..-40): Estero Salado + Malecón sobre Chambers
- * - Calle Chambers (z=-31, E-O) y Jaime Puig Arosemena (z=+26, E-O)
- * - Barrio La 20 — Genaro Cucalón Jiménez (x=-24, N-S)
- * - Barrio La 19 — Samborondón (x=+24, N-S)
- * - Callejón de Chambers (pasaje peatonal cruzando la manzana central en z=-2 y x=0)
- */
+/** Orilla del Estero: casi toca Chambers a la altura de la 20 y se aleja hacia la 19 */
+const SHORE: Array<[number, number]> = [
+  [-112, 4], [-96, 0], [-80, -7], [-62, -15], [-46, -23], [-34, -29], [-18, -36], [0, -45],
+  [16, -57], [28, -68], [44, -74], [70, -78], [112, -84],
+];
+
+/** Eje del callejón: se desvía de Chambers unos 16° hacia adentro */
+const alleyZ = (x: number): number => Math.max(0, (-44 - x) * 0.29);
+
+const SIGNS: SignDef[] = [
+  { text: 'CALLE 20', bg: '#1f6b43', fg: '#ffffff' },
+  { text: 'CALLE 19', bg: '#1f6b43', fg: '#ffffff' },
+  { text: 'CHAMBERS', bg: '#1f6b43', fg: '#ffffff' },
+  { text: 'J. PUIG AROSEMENA', bg: '#1f6b43', fg: '#ffffff' },
+  { text: 'CJON. CHAMBERS', bg: '#1f6b43', fg: '#ffffff' },
+  { text: 'TIENDA LA 20', bg: '#c8232c', fg: '#ffe96b' },
+  { text: 'DESPENSA LA 19', bg: '#1746a2', fg: '#ffffff' },
+  { text: 'BAZAR CHAMBERS', bg: '#f2c230', fg: '#1d1d1d' },
+  { text: 'PANADERIA', bg: '#8a4a1d', fg: '#ffe9c9' },
+  { text: 'ENCEBOLLADOS', bg: '#0f7f9c', fg: '#ffffff' },
+  { text: 'PELUQUERIA', bg: '#b0246c', fg: '#ffffff' },
+  { text: 'FERRETERIA', bg: '#e0641b', fg: '#ffffff' },
+  { text: 'CYBER LA 20', bg: '#26324f', fg: '#7be0ff' },
+  { text: 'JUGOS Y BATIDOS', bg: '#3f9a3a', fg: '#fff7c2' },
+  { text: 'TALLER DE MOTOS', bg: '#2c2c2c', fg: '#ffb020' },
+  { text: 'BIENVENIDOS AL BARRIO', bg: '#2f8fd0', fg: '#ffffff' },
+];
+
+const PASTEL = ['#e9dcc0', '#dcb7c9', '#9fd0b4', '#e8c65f', '#e2946f', '#8fb9d8', '#cfcabd', '#5fb7ad', '#d98fa6', 'block', 'block', 'block'];
+
+type Row = Array<House | number>;
+
 export function buildSuburbMap(): MapBuildResult {
   const group = new THREE.Group();
-  const colliders: BoxCollider[] = [];
-  const surfaces: WalkableSurface[] = [];
-  const buildingsForMinimap: Array<{ x: number; z: number; w: number; d: number; color: string }> = [];
-  const lootSpawns: Array<{ x: number; y: number; z: number }> = [];
+  const kit = new BarrioKit(SIGNS);
+  const { batch: b, colliders, surfaces } = kit;
+  const rnd = seeded(2019);
+  const pick = <T>(list: T[]): T => list[Math.floor(rnd() * list.length)];
 
-  // 1. Suelo urbano (aceras de hormigón)
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(MAP_HALF_SIZE * 2 + 30, MAP_HALF_SIZE * 2 + 30),
-    new THREE.MeshLambertMaterial({ map: getSidewalkTexture(28, 28) }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  group.add(ground);
+  // ===== 1. Suelo y Estero Salado =====
+  kit.at(0, 0, 0);
+  b.floor(kit.dirt, '#cdcec4', 0, 0, 8, 260, 230, 9);
 
-  // Materiales compartidos (fusionados por mergeStatic en pocos draw calls)
-  const zincMat = new THREE.MeshLambertMaterial({ map: getZincRoofTexture(false) });
-  const zincRustMat = new THREE.MeshLambertMaterial({ map: getZincRoofTexture(true) });
-  const doorMat = new THREE.MeshLambertMaterial({ map: getBarredDoorTexture() });
-  const gateMat = new THREE.MeshLambertMaterial({ map: getIronGateTexture() });
-  const slabMat = new THREE.MeshLambertMaterial({ color: '#94a3b8' });
-  const winMat = new THREE.MeshLambertMaterial({ map: getWindowGrilleTexture() });
-  const shutterMat = new THREE.MeshLambertMaterial({ map: getShopShutterTexture() });
-  const darkMetalMat = new THREE.MeshLambertMaterial({ color: '#334155' });
-  const steelStairMat = new THREE.MeshLambertMaterial({ color: '#475569' });
-  const stairTreadMat = new THREE.MeshLambertMaterial({ color: '#64748b' });
-  const corniceMat = new THREE.MeshLambertMaterial({ color: '#cbd5e1' });
-  const frameMat = new THREE.MeshLambertMaterial({ color: '#e2e8f0' });
-  const curbYellowMat = new THREE.MeshLambertMaterial({ color: '#eab308' });
-  const curbGrayMat = new THREE.MeshLambertMaterial({ color: '#cbd5e1' });
-  const waterTankMat = new THREE.MeshLambertMaterial({ color: '#1d4ed8' });
-  const blackTankMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
-  const acMat = new THREE.MeshLambertMaterial({ color: '#f1f5f9' });
-  const acFanMat = new THREE.MeshLambertMaterial({ color: '#334155' });
-  const awningRedMat = new THREE.MeshLambertMaterial({ map: getAwningTexture('#dc2626', '#f8fafc') });
-  const awningBlueMat = new THREE.MeshLambertMaterial({ map: getAwningTexture('#0284c7', '#fef08a') });
-  const poleMat = new THREE.MeshLambertMaterial({ color: '#64748b' });
-  const lampGlowMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
-  const cableMat = new THREE.LineBasicMaterial({ color: '#0f172a' });
-  const stripeMat = new THREE.MeshBasicMaterial({
-    color: '#facc15',
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
-  const zebraMat = new THREE.MeshBasicMaterial({
-    color: '#f1f5f9',
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
-
-  // 2. ESTERO SALADO en el borde NORTE junto a Chambers (z = -67 .. -41.5, dejando franja para las casas del Callejón!)
-  const waterTex = getEsteroWaterTexture();
-  const waterMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(MAP_HALF_SIZE * 2 + 28, 26),
-    new THREE.MeshLambertMaterial({ map: waterTex }),
-  );
+  const water = new THREE.Shape();
+  water.moveTo(SHORE[0][0], -SHORE[0][1]);
+  for (const [x, z] of SHORE) water.lineTo(x, -z);
+  water.lineTo(130, 150);
+  water.lineTo(-130, 150);
+  const waterMap = esteroTexture();
+  waterMap.repeat.set(1 / 13, 1 / 13);
+  const waterMesh = new THREE.Mesh(new THREE.ShapeGeometry(water), new THREE.MeshLambertMaterial({ map: waterMap }));
   waterMesh.rotation.x = -Math.PI / 2;
-  waterMesh.position.set(0, 0.06, -54.5);
+  waterMesh.position.y = 0.05;
   group.add(waterMesh);
 
-  // Muro bajo del Malecón sobre el Estero Salado
-  const seawallMat = new THREE.MeshLambertMaterial({ map: getHouseWallTexture('#94a3b8', true) });
-  const seawall = new THREE.Mesh(new THREE.BoxGeometry(MAP_HALF_SIZE * 2 + 20, 1.0, 0.9), seawallMat);
-  seawall.position.set(0, 0.5, -41.8);
-  group.add(seawall);
-  colliders.push({
-    minX: -MAP_HALF_SIZE - 8,
-    maxX: MAP_HALF_SIZE + 8,
-    minY: 0,
-    maxY: 1.2,
-    minZ: -42.3,
-    maxZ: -41.3,
-    tag: 'seawall',
-  });
-  colliders.push({
-    minX: -MAP_HALF_SIZE - 8,
-    maxX: MAP_HALF_SIZE + 8,
-    minY: 0,
-    maxY: 4,
-    minZ: -MAP_HALF_SIZE - 10,
-    maxZ: -42.3,
-    tag: 'water',
-  });
-
-  // 3. RED VIAL COMPACTA Y REAL (Chambers, Genaro Cucalón/La 20, Samborondón/La 19, Jaime Puig Arosemena)
-  const addRoad = (x: number, z: number, w: number, d: number, vertical: boolean, hasDashes = false) => {
-    const roadMat = new THREE.MeshLambertMaterial({
-      map: getAsphaltTexture(vertical ? 1 : 9, vertical ? 9 : 1),
-      polygonOffset: true,
-      polygonOffsetFactor: vertical ? -2 : -1,
-      polygonOffsetUnits: vertical ? -2 : -1,
-    });
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roadMat);
-    road.rotation.x = -Math.PI / 2;
-    road.position.set(x, vertical ? 0.036 : 0.024, z);
-    group.add(road);
-
-    // En Guayaquil solo la vía principal (Chambers) lleva rayado sutil; las calles residenciales son asfalto gris real
-    if (!hasDashes) return;
-    const len = vertical ? d : w;
-    const count = Math.floor(len / 8.5);
-    for (let i = 0; i < count; i++) {
-      const offset = -len / 2 + 4 + i * 8.5;
-      const worldCoord = (vertical ? z : x) + offset;
-      if (vertical && (Math.abs(worldCoord + 31) < 6.5 || Math.abs(worldCoord - 26) < 6.5)) continue;
-      if (!vertical && (Math.abs(worldCoord + 24) < 6.5 || Math.abs(worldCoord - 24) < 6.5)) continue;
-      const dash = new THREE.Mesh(
-        new THREE.PlaneGeometry(vertical ? 0.18 : 2.6, vertical ? 2.6 : 0.18),
-        stripeMat,
-      );
-      dash.rotation.x = -Math.PI / 2;
-      dash.position.set(vertical ? x : x + offset, 0.06, vertical ? z + offset : z);
-      group.add(dash);
+  const shoreAt = (x: number): number => {
+    for (let i = 1; i < SHORE.length; i++) {
+      const [x1, z1] = SHORE[i];
+      const [x0, z0] = SHORE[i - 1];
+      if (x <= x1) return z0 + ((z1 - z0) * (x - x0)) / (x1 - x0);
     }
+    return SHORE[SHORE.length - 1][1];
   };
 
-  // Calle Chambers pavimentada (E-O desde La 20 hacia La 19 y este, z = -31)
-  addRoad(16.5, -31, 91, 10.6, false, true);
-  // EL CALLEJÓN DE CHAMBERS (calle terrosa/lastrada real al oeste de La 20, base del Bando Aliado!)
-  const dirtAlleyMat = new THREE.MeshLambertMaterial({
-    map: getDirtAlleyTexture(4, 1),
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  const dirtAlley = new THREE.Mesh(new THREE.PlaneGeometry(31, 10.2), dirtAlleyMat);
-  dirtAlley.rotation.x = -Math.PI / 2;
-  dirtAlley.position.set(-44.5, 0.028, -31);
-  group.add(dirtAlley);
+  // El agua no se pisa, salvo por el muelle
+  const DOCK = { x0: 1, x1: 6, end: -66 };
+  const waterBox = (x0: number, x1: number, maxZ: number) =>
+    colliders.push({ minX: x0, maxX: x1, minY: 0, maxY: 4, minZ: -150, maxZ, tag: 'water' });
+  for (let x = -99; x < 99; x += 5) {
+    if (x === 1) {
+      waterBox(x, x + 5, DOCK.end);
+      continue;
+    }
+    waterBox(x, x + 5, Math.min(shoreAt(x), shoreAt(x + 5)));
+  }
 
-  // Calle Jaime Puig Arosemena (E-O paralela sur, z = +26)
-  addRoad(0, 26, MAP_HALF_SIZE * 2, 9.8, false, false);
-  // Calle 20 — Genaro Cucalón Jiménez (N-S, x = -24) — BORDE OESTE DE LA CUADRA
-  addRoad(-24, 11, 10.2, 102, true, false);
-  // Calle 19 — Samborondón (N-S, x = +24) — BASE BANDO RIVAL
-  addRoad(24, 11, 10.2, 102, true, false);
+  waterBox(13, 27.2, -61.5); // rincón sin salida detrás de las casas de la 19
 
-  // 3B. CALLEJÓN DE CHAMBERS (pasaje peatonal en cruz cortando la manzana central entre La 20 y La 19!)
-  const alleyEWMat = new THREE.MeshLambertMaterial({
-    map: getAlleyConcreteTexture(9, 1),
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const alleyEW = new THREE.Mesh(new THREE.PlaneGeometry(42, 4.4), alleyEWMat);
-  alleyEW.rotation.x = -Math.PI / 2;
-  alleyEW.position.set(0, 0.048, -2);
-  group.add(alleyEW);
+  // Fango, piedras y vegetación de la orilla
+  for (let i = 1; i < SHORE.length; i++) {
+    const [x0, z0] = SHORE[i - 1];
+    const [x1, z1] = SHORE[i];
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    b.floor(kit.dirt, '#7d7565', (x0 + x1) / 2, 0.07, (z0 + z1) / 2, len + 1.5, 4.5, 5, -Math.atan2(z1 - z0, x1 - x0));
+    for (let k = 0; k < len / 3; k++) {
+      const t = rnd();
+      b.geo(kit.plain, pick(['#8d897f', '#77736a', '#a09a8d']), ROCK, x0 + (x1 - x0) * t, 0.1, z0 + (z1 - z0) * t + rnd() * 1.6 - 0.8, { ry: rnd() * 6 });
+    }
+  }
+  const mangrove = (x: number, z: number, s: number) => {
+    for (const a of [0.4, 2.5, 4.6]) b.geo(kit.plain, '#5d4a35', ROOT, x + Math.cos(a) * 0.5 * s, 0.7 * s, z + Math.sin(a) * 0.5 * s, { rz: Math.cos(a) * 0.45, rx: -Math.sin(a) * 0.45 });
+    b.geo(kit.plain, pick(['#3f6b35', '#4c7a3c', '#35602f']), CROWN, x, 2.1 * s, z, { ry: rnd() * 6 });
+    b.geo(kit.plain, '#5a8a45', CROWN_S, x + 0.9 * s, 2.6 * s, z + 0.5, { ry: rnd() * 6 });
+  };
+  for (let x = -92; x < 94; x += 6.5) {
+    if (x > -3 && x < 10) continue;
+    mangrove(x + rnd() * 3, shoreAt(x) - 0.9 - rnd() * 1.6, 0.8 + rnd() * 0.5);
+  }
 
-  const alleyNSMat = new THREE.MeshLambertMaterial({
-    map: getAlleyConcreteTexture(1, 10),
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
-  });
-  const alleyNS = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 52), alleyNSMat);
-  alleyNS.rotation.x = -Math.PI / 2;
-  alleyNS.position.set(0, 0.056, -2.5);
-  group.add(alleyNS);
+  // Orilla de enfrente (La Chala): solo se ve de lejos
+  for (let x = -104; x < 106; x += 8.4) {
+    const z = -84 - (x + 104) * 0.17 - rnd() * 4;
+    const h = 3.1 * (1 + Math.floor(rnd() * 2.6));
+    b.box(kit.block, '#ffffff', x, h / 2, z - 5, 8.2, h, 8, { tile: 2.6 });
+    const c = pick(PASTEL);
+    if (c !== 'block') b.box(kit.paint, c, x, h / 2, z - 0.96, 8.2, h, 0.1, { tile: 3 });
+    b.box(kit.zinc, '#c9cdca', x, h + 0.2, z - 5, 8.5, 0.12, 8.8, { tile: 2.4, rx: -0.05 });
+    b.decal(kit.atlas, FACADE.window, x - 1.8, h - 1.4, z - 0.88, 1.4, 1.2);
+    b.decal(kit.atlas, FACADE.window, x + 1.8, h - 1.4, z - 0.88, 1.4, 1.2);
+    if (rnd() < 0.5) mangrove(x + 3, z + 2.2, 1.1);
+  }
+  b.floor(kit.dirt, '#8c8370', 0, 0.09, -122, 240, 46, 9, 0.17);
 
-  // Pasos cebra + bordillos amarillos en las 4 esquinas principales (20 y Chambers, 19 y Chambers, 20 y Puig, 19 y Puig)
-  for (const [ix, iz] of [
-    [-24, -31],
-    [24, -31],
-    [-24, 26],
-    [24, 26],
-  ]) {
+  // Muelle de madera
+  const shoreDock = shoreAt(3.5) + 4;
+  for (let z = shoreDock; z > DOCK.end; z -= 2.5) {
+    b.box(kit.plain, z % 5 < 2.5 ? '#9b8463' : '#8a7455', 3.5, 0.42, z - 1.22, 4.8, 0.14, 2.42);
+    for (const px of [1.2, 5.8]) b.box(kit.plain, '#5d4a35', px, 0.75, z - 1.2, 0.16, 1.5, 0.16);
+  }
+  surfaces.push({ minX: 1, maxX: 6, minZ: DOCK.end - 0.5, maxZ: shoreDock, y: 0.5 });
+  colliders.push({ minX: 1, maxX: 6, minY: 0, maxY: 1.6, minZ: DOCK.end - 0.2, maxZ: DOCK.end + 0.2, tag: 'cover' });
+  b.box(kit.plain, '#5d4a35', 3.5, 1.2, DOCK.end, 4.8, 0.12, 0.12);
+  // Canoa amarrada
+  b.box(kit.plain, '#2c74a8', 8.6, 0.35, -58, 1.3, 0.5, 5, { ry: 0.15 });
+  b.box(kit.plain, '#e7dfc8', 8.6, 0.62, -58, 1.0, 0.06, 4.6, { ry: 0.15 });
+
+  // ===== 2. Calles =====
+  const roads: MinimapBase['roads'] = [];
+  const street = (x: number, z: number, w: number, d: number, y: number) => {
+    const alongX = w > d;
+    kit.at(0, 0, 0);
+    b.floor(kit.sidewalk, '#ffffff', x, y - 0.012, z, w + (alongX ? 0 : HALF * 2 - ROAD), d + (alongX ? HALF * 2 - ROAD : 0), 1.6);
+    b.floor(kit.asphalt, '#d2d2d2', x, y, z, w, d, 8);
+    roads.push({ x, z, w, d });
+  };
+  street(33, 0, 150, ROAD, 0.045); // Chambers
+  street(X20, 48, ROAD, 104, 0.049); // La 20, desde Chambers
+  street(X19, 22, ROAD, 156, 0.053); // La 19, cruza hacia el Estero
+  street(0, Z_ARO, 224, ROAD, 0.057); // Jaime Puig Arosemena
+  // El callejón: tierra y cascajo, con restos de asfalto
+  const aLen = 70;
+  const aRot = Math.atan(0.29);
+  b.floor(kit.dirt, '#c9beaa', -44 - (aLen / 2) * Math.cos(aRot), 0.04, (aLen / 2) * Math.sin(aRot), aLen, 8, 6, aRot);
+  for (const [x, z, w, d, a] of [[-43.4, 0.2, 3.6, 7.2, 0.12], [-46.6, 1.2, 2.6, 4.4, 0.5], [-49.4, 0.4, 2.2, 1.8, 0.9], [-52.6, 3.2, 1.6, 1.2, 0.3]]) {
+    b.floor(kit.asphalt, '#b9b4a8', x, 0.05, z, w, d, 8, a);
+  }
+  roads.push({ x: -44 - (aLen / 2) * Math.cos(aRot), z: (aLen / 2) * Math.sin(aRot), w: aLen, d: 6, rot: aRot });
+
+  // Bordillos (cortados en las esquinas) y tapas de alcantarilla
+  const curb = (x0: number, x1: number, z0: number, z1: number) => {
+    const alongX = x1 - x0 > z1 - z0;
+    const len = alongX ? x1 - x0 : z1 - z0;
+    const n = Math.max(1, Math.round(len / 6));
+    for (let i = 0; i < n; i++) {
+      const t = -len / 2 + (len * (i + 0.5)) / n;
+      const c = rnd() < 0.12 ? '#5fa08a' : pick(['#c9c4b8', '#bab5a9', '#c2bdb0']);
+      b.box(kit.plain, c, (x0 + x1) / 2 + (alongX ? t : 0), 0.07, (z0 + z1) / 2 + (alongX ? 0 : t), alongX ? len / n - 0.05 : 0.24, 0.14, alongX ? 0.24 : len / n - 0.05);
+    }
+  };
+  const R = ROAD / 2 + 0.1;
+  const gapX = [[-42, X20 - R], [X20 + R, X19 - R], [X19 + R, 108]];
+  curb(-42, X19 - R, -R, -R);
+  curb(X19 + R, 108, -R, -R);
+  for (const [x0, x1] of gapX) curb(x0, x1, R, R);
+  for (const x of [X20 - R, X20 + R, X19 - R, X19 + R]) curb(x, x, R, Z_ARO - R);
+  for (const x of [X19 - R, X19 + R]) curb(x, x, -56, -R);
+  for (const z of [Z_ARO - R, Z_ARO + R]) for (const [x0, x1] of [[-108, X20 - R], [X20 + R, X19 - R], [X19 + R, 108]]) curb(x0, x1, z, z);
+  for (const [x, z] of [[-20, 1], [8, -1.5], [X19, 14], [X19, -30], [X20 + 1, 30], [X20, 74], [X19 - 1, 76]]) {
+    b.box(kit.plain, '#8f8a80', x, 0.03, z, 1.3, 0.09, 1.3, { ry: 0.6 });
+    b.geo(kit.plain, '#55524c', LID, x, 0.075, z);
+  }
+  // Pasos cebra gastados: están en Arosemena, no en Chambers
+  for (const cx of [X20, X19]) {
     for (let i = -3; i <= 3; i++) {
-      const zS = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 2.4), zebraMat);
-      zS.rotation.x = -Math.PI / 2;
-      zS.position.set(ix + i * 1.35, 0.068, iz + 6.8);
-      group.add(zS);
-      const zE = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.7), zebraMat);
-      zE.rotation.x = -Math.PI / 2;
-      zE.position.set(ix + (ix < 0 ? 6.8 : -6.8), 0.068, iz + i * 1.35);
-      group.add(zE);
-    }
-    for (const sx of [-5.8, 5.8]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 0.34), curbYellowMat);
-      curb.position.set(ix + sx, 0.07, iz + 5.6);
-      group.add(curb);
+      for (const s of [-1, 1]) {
+        b.floor(kit.plain, '#b9b9b4', cx + i * 1.15, 0.072, Z_ARO + s * (R + 1.6), 0.55, 2.6);
+        b.floor(kit.plain, '#b9b9b4', cx + s * (R + 1.6), 0.072, Z_ARO + i * 1.15, 2.6, 0.55);
+      }
     }
   }
 
-  // 4. CASAS REALES DEL SUBURBIO (paleta exacta de las fotos reales del Callejón de Chambers, La 20 y La 19!)
-  const wallMats = new Map<string, THREE.MeshLambertMaterial>();
-  const getWallMat = (hex: string, isBlock?: boolean, stoneWainscot?: boolean): THREE.MeshLambertMaterial => {
-    const key = `${hex}_${isBlock ? 1 : 0}_${stoneWainscot ? 1 : 0}`;
-    let m = wallMats.get(key);
-    if (!m) {
-      const tex = stoneWainscot ? getStoneWainscotWallTexture(hex) : getHouseWallTexture(hex, isBlock);
-      m = new THREE.MeshLambertMaterial({ map: tex });
-      wallMats.set(key, m);
+  // ===== 3. Casas =====
+  // Las filas van en el orden real de la calle; un número es un pasaje para entrar al interior.
+  // `corner` marca el extremo que da a otra calle: -1 al inicio de la fila, 1 al final.
+  const row = (face: Facing, line: number, start: number, depth: number, items: Row) => {
+    const alongX = face === 'n' || face === 's';
+    const flip = face === 'n' || face === 'e' ? -1 : 1;
+    let p = start;
+    for (const it of items) {
+      if (typeof it === 'number') {
+        kit.at(alongX ? p + it / 2 : line, alongX ? line : p + it / 2, ANGLE[face]);
+        b.floor(kit.sidewalk, '#c9c2b4', 0, 0.03, -depth / 2, it, depth, 1.6);
+        p += it;
+        continue;
+      }
+      const c = p + it.w / 2;
+      const h = it.corner ? { ...it, corner: (it.corner * flip) as 1 | -1 } : it;
+      kit.house(h, alongX ? c : line, alongX ? line : c, face, depth);
+      p += it.w;
     }
-    return m;
   };
-
-  const houses: HouseSpec[] = [
-    // === CALLEJÓN DE CHAMBERS (BASE BANDO ALIADO — fiel a tu foto real de Chambers!) ===
-    // Lado norte del Callejón (entre el callejón terroso y el Estero Salado):
-    // Casa rosada con zócalo de piedra/ladrillo rústico y tanque azul detrás
-    { x: -34.5, z: -38.8, w: 8.4, d: 4.4, floors: 1, color: '#eab8cb', stoneWainscot: true, hasTank: true },
-    // Casa amarilla mostaza de 1 piso con alero oxidado (donde van los sacos blancos y la moto)
-    { x: -43.5, z: -38.8, w: 8.4, d: 4.4, floors: 1, color: '#e2a83b', zincOverhangFace: 's' },
-    // Casa celeste cerrando el fondo oeste del Callejón de Chambers
-    { x: -55.2, z: -31, w: 5.4, d: 10.6, floors: 1, color: '#7ec8e3', zincOverhangFace: 'e' },
-    // Lado sur del Callejón (izquierda de la foto: casa de 2 pisos bloque visto con pérgola en techo + garaje portón negro!)
-    { x: -37.0, z: -20.5, w: 11.4, d: 9.4, floors: 2, color: '#c4c7cc', isBlock: true, balconyFace: 'n', hasPergola: true, climbableStairs: 'west', hasTank: true },
-    { x: -49.6, z: -20.5, w: 8.6, d: 9.4, floors: 1, color: '#b5b8bd', isBlock: true, blackGateFace: 'n' },
-
-    // === LADO OESTE DE LA 20 (GENARO CUCALÓN JIMÉNEZ — fiel al Street View de La 20!) ===
-    // Casa coral-salmón de 2 pisos con alero de zinc sobre la vereda
-    { x: -37, z: -8.6, w: 12, d: 10.6, floors: 2, color: '#e26b6b', shopSign: 'DESPENSA LA 20', shopFace: 'e', zincOverhangFace: 'e', hasTank: true },
-    // Casa turquesa-menta de 1 piso pegada al lado
-    { x: -37, z: 2.6, w: 12, d: 9.2, floors: 1, color: '#5cc4b8', zincOverhangFace: 'e', hasTank: true },
-    // Casa crema/naranja con tienda hacia Jaime Puig Arosemena
-    { x: -37, z: 14.0, w: 12, d: 10.6, floors: 2, color: '#e8c89e', shopSign: 'OMAR HAIR STYLE', shopFace: 'e', awningAlt: true, balconyFace: 's', climbableStairs: 'east', hasAntenna: true },
-    // Esquina sur-oeste La 20 y Jaime Puig
-    { x: -37, z: 39, w: 12, d: 12, floors: 2, color: '#d97757', shopSign: 'COMEDOR LA 20', shopFace: 'n', hasTank: true },
-
-    // === LA CUADRA DEL MEDIO (ENTRE LA 19 Y LA 20 — ZONA DE COMBATE CENTRAL!) ===
-    // NO Central (Esquina La 20 y Chambers — casa naranja de la foto real!)
-    { x: -10.5, z: -14.5, w: 13, d: 15, floors: 2, color: '#e67e45', shopSign: 'BAZAR CHAMBERS', shopFace: 'n', balconyFace: 'w', climbableStairs: 'east', hasTank: true, hasAntenna: true },
-    // NE Central (Esquina La 19 y Chambers — casa celeste porteña con tanque azul)
-    { x: 10.5, z: -14.5, w: 13, d: 15, floors: 2, color: '#4fa8d6', shopSign: 'ENCEBOLLADO 19', shopFace: 'n', awningAlt: true, balconyFace: 'e', climbableStairs: 'west', hasTank: true },
-    // SO Central (Entre Pasaje y Jaime Puig, lado La 20 — casa bloque cemento visto + escalera abierta!)
-    { x: -10.5, z: 10.5, w: 13, d: 15, floors: 2, color: '#cbd5e1', isBlock: true, shopSign: 'CYBER BARRIO 20', shopFace: 's', balconyFace: 'w', climbableStairs: 'east', hasTank: true },
-    // SE Central (Entre Pasaje y Jaime Puig, lado La 19 — casa rosa/fucsia + acento barrio)
-    { x: 10.5, z: 10.5, w: 13, d: 15, floors: 2, color: '#d96b96', shopSign: 'FARMACIA 19', shopFace: 's', awningAlt: true, balconyFace: 'e', climbableStairs: 'west', hasTank: true, hasAntenna: true },
-
-    // === LADO ESTE DE LA 19 (SAMBORONDÓN — BASE DEL BANDO RIVAL!) ===
-    { x: 37.5, z: -16, w: 13, d: 14, floors: 2, color: '#e5d4b3', shopSign: 'ASADERO LA 19', shopFace: 'w', balconyFace: 'n', climbableStairs: 'east', hasTank: true },
-    { x: 37.5, z: -2, w: 13, d: 10, floors: 1, color: '#86efac', zincOverhangFace: 'w', hasAntenna: true },
-    { x: 37.5, z: 12, w: 13, d: 12, floors: 2, color: '#93c5fd', shopSign: 'PANADERIA 19', shopFace: 'w', awningAlt: true, balconyFace: 's', climbableStairs: 'west', hasTank: true },
-    { x: 37.5, z: 39, w: 13, d: 12, floors: 2, color: '#cbd5e1', isBlock: true, shopSign: 'PARADA 19', shopFace: 'n', hasTank: true },
-
-    // === SECTOR SUR DE JAIME PUIG AROSEMENA (flanqueando la Cancha de Indor central en x=0, z=43) ===
-    { x: -15, z: 43, w: 9, d: 11, floors: 1, color: '#fde68a', shopSign: 'TIENDA PUIG', shopFace: 'n' },
-    { x: 15, z: 43, w: 9, d: 11, floors: 2, color: '#e08e6d', balconyFace: 'n', hasTank: true },
-  ];
-
-  // Helper de ventanas con marco 3D en las 4 caras que miran a calle o callejón (adiós muros vacíos!)
-  const addWindowWithFrame = (x: number, y: number, z: number, axis: 'z' | 'x') => {
-    const isZ = axis === 'z';
-    const wMesh = new THREE.Mesh(new THREE.BoxGeometry(isZ ? 1.55 : 0.08, 1.1, isZ ? 0.08 : 1.55), winMat);
-    wMesh.position.set(x, y, z);
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(isZ ? 1.75 : 0.18, 0.1, isZ ? 0.18 : 1.75), frameMat);
-    sill.position.set(x, y - 0.58, z);
-    group.add(wMesh, sill);
-  };
-
-  const woodPergolaMat = new THREE.MeshLambertMaterial({ color: '#8a6b48' });
-  const rustRailMat = new THREE.MeshLambertMaterial({ color: '#7c3a2d' });
-  const stoneAccentMat = new THREE.MeshLambertMaterial({ map: getStoneWainscotWallTexture('#b58963') });
-
-  for (let idx = 0; idx < houses.length; idx++) {
-    const h = houses[idx];
-    const height = h.floors === 2 ? 6.2 : 3.5;
-    const wallMat = getWallMat(h.color, h.isBlock, h.stoneWainscot);
-
-    const body = new THREE.Mesh(new THREE.BoxGeometry(h.w, height, h.d), wallMat);
-    body.position.set(h.x, height / 2, h.z);
-    group.add(body);
-
-    // Zócalo elevado + cornisa entre pisos
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.5, 0.18, h.d + 0.5), curbGrayMat);
-    plinth.position.set(h.x, 0.09, h.z);
-    group.add(plinth);
-    if (h.floors === 2) {
-      const midTrim = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.24, 0.18, h.d + 0.24), corniceMat);
-      midTrim.position.set(h.x, 3.16, h.z);
-      group.add(midTrim);
-    }
-
-    // Alero de zinc inclinado sobre la vereda (sello inconfundible de la foto de Genaro Cucalón!)
-    if (h.zincOverhangFace) {
-      const f = h.zincOverhangFace;
-      const isNS = f === 'n' || f === 's';
-      const dir = f === 's' || f === 'e' ? 1 : -1;
-      const ov = new THREE.Mesh(
-        new THREE.BoxGeometry(isNS ? h.w * 0.92 : 1.35, 0.12, isNS ? 1.35 : h.d * 0.92),
-        zincMat,
-      );
-      ov.position.set(
-        isNS ? h.x : h.x + dir * (h.w / 2 + 0.65),
-        2.75,
-        isNS ? h.z + dir * (h.d / 2 + 0.65) : h.z,
-      );
-      if (isNS) ov.rotation.x = dir * 0.24;
-      else ov.rotation.z = -dir * 0.24;
-      group.add(ov);
-    }
-
-    // Balcón abierto tubular en 2do piso
-    if (h.floors === 2 && h.balconyFace) {
-      const bf = h.balconyFace;
-      const isNS = bf === 'n' || bf === 's';
-      const dir = bf === 's' || bf === 'e' ? 1 : -1;
-      const bw = isNS ? h.w * 0.68 : 1.05;
-      const bd = isNS ? 1.05 : h.d * 0.68;
-      const bx = isNS ? h.x : h.x + dir * (h.w / 2 + 0.52);
-      const bz = isNS ? h.z + dir * (h.d / 2 + 0.52) : h.z;
-
-      const balRailMat = h.hasPergola ? rustRailMat : steelStairMat;
-      const balFloor = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.18, bd), slabMat);
-      balFloor.position.set(bx, 3.22, bz);
-      const topRail = new THREE.Mesh(
-        new THREE.BoxGeometry(isNS ? bw : 0.07, 0.07, isNS ? 0.07 : bd),
-        balRailMat,
-      );
-      topRail.position.set(isNS ? bx : bx + dir * 0.45, 4.1, isNS ? bz + dir * 0.45 : bz);
-      const midRail = new THREE.Mesh(
-        new THREE.BoxGeometry(isNS ? bw : 0.05, 0.05, isNS ? 0.05 : bd),
-        balRailMat,
-      );
-      midRail.position.set(isNS ? bx : bx + dir * 0.45, 3.7, isNS ? bz + dir * 0.45 : bz);
-      group.add(balFloor, topRail, midRail);
-
-      const span = isNS ? bw : bd;
-      for (let pi = 0; pi < 4; pi++) {
-        const off = -span / 2 + 0.15 + (pi / 3) * (span - 0.3);
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.86, 0.06), balRailMat);
-        post.position.set(isNS ? bx + off : bx + dir * 0.45, 3.66, isNS ? bz + dir * 0.45 : bz + off);
-        group.add(post);
-      }
-    }
-
-    // Estructura de pérgola abierta en azotea + pilar revestido en piedra (casa hero de la foto del Callejón!)
-    if (h.hasPergola) {
-      const pBaseY = height + 0.25;
-      const pw = 4.4;
-      const pd = 3.6;
-      const px0 = h.x - 1.2;
-      const pz0 = h.z - h.d / 2 + 2.2;
-      for (const sx of [-pw / 2, pw / 2]) {
-        for (const sz of [-pd / 2, pd / 2]) {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 0.14), woodPergolaMat);
-          post.position.set(px0 + sx, pBaseY + 1.18, pz0 + sz);
-          group.add(post);
-        }
-      }
-      for (const sz of [-pd / 2, pd / 2]) {
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.3, 0.12, 0.12), woodPergolaMat);
-        beam.position.set(px0, pBaseY + 2.35, pz0 + sz);
-        group.add(beam);
-      }
-      for (let bi = -2; bi <= 2; bi++) {
-        const slat = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, pd + 0.3), woodPergolaMat);
-        slat.position.set(px0 + bi * (pw / 4.4), pBaseY + 2.44, pz0);
-        group.add(slat);
-      }
-      // Pilar de piedra rústica en la fachada norte (igual que la foto del Callejón junto a la Datsun!)
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.1, 0.16), stoneAccentMat);
-      pillar.position.set(h.x + 1.8, 1.55, h.z - h.d / 2 - 0.06);
-      group.add(pillar);
-    }
-
-    // Terraza caminable + escalera metálica exterior CALADA o techo de zinc
-    if (h.climbableStairs) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.3, 0.25, h.d + 0.3), slabMat);
-      slab.position.set(h.x, height + 0.12, h.z);
-      group.add(slab);
-
-      const parapetMat = getWallMat(h.color, true);
-      const frontBackGeo = new THREE.BoxGeometry(h.w, 0.72, 0.28);
-      const pN = new THREE.Mesh(frontBackGeo, parapetMat);
-      pN.position.set(h.x, height + 0.54, h.z - h.d / 2 + 0.14);
-      const pS = new THREE.Mesh(frontBackGeo, parapetMat);
-      pS.position.set(h.x, height + 0.54, h.z + h.d / 2 - 0.14);
-      group.add(pN, pS);
-
-      surfaces.push({
-        minX: h.x - h.w / 2 - 0.3,
-        maxX: h.x + h.w / 2 + 0.3,
-        minZ: h.z - h.d / 2 - 0.3,
-        maxZ: h.z + h.d / 2 + 0.3,
-        y: height + 0.25,
-      });
-      lootSpawns.push({ x: h.x, y: height + 0.75, z: h.z });
-
-      const dirX = h.climbableStairs === 'east' ? 1 : -1;
-      const stairX = h.x + dirX * (h.w / 2 + 0.85);
-      const topY = height + 0.25;
-      const stairLen = h.floors === 2 ? 8.2 : 5.2;
-      const stairZStart = h.z + stairLen / 2;
-      const stairZEnd = h.z - stairLen / 2;
-      const hyp = Math.hypot(stairLen, topY);
-      const slopeAngle = Math.atan2(topY, stairLen);
-
-      for (const sideOff of [-0.7, 0.7]) {
-        const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, hyp), steelStairMat);
-        stringer.position.set(stairX + sideOff, topY / 2, h.z);
-        stringer.rotation.x = slopeAngle;
-        group.add(stringer);
-      }
-      const stepCount = h.floors === 2 ? 15 : 9;
-      for (let si = 0; si < stepCount; si++) {
-        const t = (si + 0.5) / stepCount;
-        const tread = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.06, 0.34), stairTreadMat);
-        tread.position.set(stairX, t * topY, stairZStart - t * stairLen);
-        group.add(tread);
-      }
-      const railX = stairX + dirX * 0.72;
-      const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, hyp), steelStairMat);
-      topBar.position.set(railX, topY / 2 + 0.86, h.z);
-      topBar.rotation.x = slopeAngle;
-      const midBar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, hyp), steelStairMat);
-      midBar.position.set(railX, topY / 2 + 0.46, h.z);
-      midBar.rotation.x = slopeAngle;
-      group.add(topBar, midBar);
-
-      for (let pi = 0; pi <= 3; pi++) {
-        const t = pi / 3;
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.88, 0.05), steelStairMat);
-        post.position.set(railX, t * topY + 0.44, stairZStart - t * stairLen);
-        group.add(post);
-      }
-      const landing = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 1.7), stairTreadMat);
-      landing.position.set(stairX - dirX * 0.12, height + 0.18, stairZEnd);
-      const supportCol = new THREE.Mesh(new THREE.BoxGeometry(0.1, topY, 0.1), steelStairMat);
-      supportCol.position.set(stairX + dirX * 0.68, topY / 2, stairZEnd - 0.68);
-      group.add(landing, supportCol);
-
-      surfaces.push({
-        minX: stairX - 0.9,
-        maxX: stairX + 0.9,
-        minZ: stairZEnd - 0.9,
-        maxZ: stairZStart + 0.6,
-        y: 0,
-        rampAxis: 'z',
-        rampMinY: 0,
-        rampMaxY: topY,
-        rampDir: -1,
-      });
-      surfaces.push({
-        minX: Math.min(stairX - 0.9, h.x - h.w / 2),
-        maxX: Math.max(stairX + 0.9, h.x + h.w / 2),
-        minZ: stairZEnd - 1.0,
-        maxZ: stairZEnd + 1.0,
-        y: topY,
-      });
-    } else {
-      // Techo inclinado de zinc corrugado (plateado u oxidado rojizo como en la foto satelital!) con aleros reales
-      const roofMat = idx % 2 === 0 ? zincRustMat : zincMat;
-      const roofL = new THREE.Mesh(new THREE.BoxGeometry(h.w * 0.56 + 0.5, 0.14, h.d + 0.9), roofMat);
-      roofL.position.set(h.x - h.w * 0.25, height + 0.42, h.z);
-      roofL.rotation.z = 0.2;
-      const roofR = new THREE.Mesh(new THREE.BoxGeometry(h.w * 0.56 + 0.5, 0.14, h.d + 0.9), roofMat);
-      roofR.position.set(h.x + h.w * 0.25, height + 0.42, h.z);
-      roofR.rotation.z = -0.2;
-      const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, h.d + 0.92), steelStairMat);
-      ridge.position.set(h.x, height + 0.72, h.z);
-      group.add(roofL, roofR, ridge);
-      surfaces.push({
-        minX: h.x - h.w / 2,
-        maxX: h.x + h.w / 2,
-        minZ: h.z - h.d / 2,
-        maxZ: h.z + h.d / 2,
-        y: height + 0.45,
+  /** Casas de relleno, con las mismas piezas que las de las tres calles principales */
+  const filler = (from: number, to: number, alleys: number[] = []): Row => {
+    const n = Math.round((to - from - alleys.length * 3) / 8.2);
+    const w = (to - from - alleys.length * 3) / n;
+    const out: Row = [];
+    for (let i = 0; i < n; i++) {
+      if (alleys.includes(i)) out.push(3);
+      const f = 1 + Math.floor(rnd() * 2.25);
+      const porch = f < 3 && rnd() < 0.4 ? pick<House['porch']>(['cage', 'cage', 'fence']) : undefined;
+      out.push({
+        w, f, porch,
+        c: pick(PASTEL),
+        c2: rnd() < 0.5 ? 'block' : pick(PASTEL),
+        pc: pick(['#e6b9a4', '#cfc6ae', '#8fcfc0', 'block', '#d8b25a']),
+        g: pick(['wdw', 'gd', 'wDg', 'kdw', 'sdw', 'dww', 'gw']),
+        u: pick(['ww', 'wdw', 'BB', 'aa', 'w-w']),
+        over: porch ? 0 : rnd() < 0.5 ? 0.9 : 0,
+        balcony: f > 1 && rnd() < 0.3,
+        tank: rnd() < 0.35, dish: rnd() < 0.4, lattice: rnd() < 0.25,
+        base: rnd() < 0.3 ? pick(['stone', '#7c5a48', '#4d6f7c']) : undefined,
+        roof: pick<House['roof']>(['zinc', 'zinc', 'zinc', 'slab', 'rebar']),
       });
     }
-
-    // Ventanas con rejas y marcos 3D + puertas de reja / portones negros en planta baja (como las fotos reales!)
-    for (const dirZ of [-1, 1]) {
-      const fz = h.z + dirZ * (h.d / 2 + 0.05);
-      for (const wx of [-h.w * 0.27, h.w * 0.27]) {
-        addWindowWithFrame(h.x + wx, 1.9, fz, 'z');
-        if (h.floors === 2) addWindowWithFrame(h.x + wx, 4.7, fz, 'z');
-      }
-      // Puerta residencial con reja o portón negro corrugado si esta cara no tiene local comercial
-      const isShopFace = h.shopSign && ((dirZ < 0 && h.shopFace === 'n') || (dirZ > 0 && h.shopFace === 's'));
-      const forceBlackGate =
-        (dirZ < 0 && h.blackGateFace === 'n') || (dirZ > 0 && h.blackGateFace === 's');
-      if (!isShopFace) {
-        const useGate = forceBlackGate || idx % 3 === 0;
-        const door = new THREE.Mesh(
-          new THREE.BoxGeometry(forceBlackGate ? 3.4 : useGate ? 2.4 : 1.15, forceBlackGate ? 2.45 : 2.2, 0.12),
-          useGate ? gateMat : doorMat,
-        );
-        door.position.set(h.x, forceBlackGate ? 1.24 : 1.12, fz);
-        group.add(door);
-      }
-    }
-    for (const dirX of [-1, 1]) {
-      const fx = h.x + dirX * (h.w / 2 + 0.05);
-      for (const wz of [-h.d * 0.26, h.d * 0.26]) {
-        if (h.floors === 2) addWindowWithFrame(fx, 4.7, h.z + wz, 'x');
-        addWindowWithFrame(fx, 1.9, h.z + wz, 'x');
-      }
-      const isShopFace = h.shopSign && ((dirX > 0 && h.shopFace === 'e') || (dirX < 0 && h.shopFace === 'w'));
-      if (!isShopFace) {
-        const door = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 1.18), doorMat);
-        door.position.set(fx, 1.12, h.z);
-        group.add(door);
-      }
-    }
-
-    // Aire acondicionado Split exterior con ventilador
-    const acFaceDir = h.z > 0 ? -1 : 1;
-    const acX = h.x + h.w * 0.32;
-    const acZ = h.z + acFaceDir * (h.d / 2 + 0.22);
-    const ac = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.56, 0.32), acMat);
-    ac.position.set(acX, 3.1, acZ);
-    const acFan = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.05, 8), acFanMat);
-    acFan.rotation.x = Math.PI / 2;
-    acFan.position.set(acX - 0.14, 3.1, acZ + acFaceDir * 0.16);
-    group.add(ac, acFan);
-
-    if (h.hasTank) {
-      const tankStand = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.5, 1.15), darkMetalMat);
-      tankStand.position.set(h.x - h.w * 0.26, height + 0.46, h.z - h.d * 0.22);
-      const tank = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.6, 0.64, 1.2, 8),
-        idx % 3 === 0 ? blackTankMat : waterTankMat,
-      );
-      tank.position.set(h.x - h.w * 0.26, height + 1.26, h.z - h.d * 0.22);
-      group.add(tankStand, tank);
-    }
-
-    if (h.hasAntenna) {
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 2.1, 5), darkMetalMat);
-      mast.position.set(h.x + h.w * 0.26, height + 1.15, h.z + h.d * 0.2);
-      const cross = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.05), darkMetalMat);
-      cross.position.set(h.x + h.w * 0.26, height + 1.98, h.z + h.d * 0.2);
-      group.add(mast, cross);
-    }
-
-    // Tienda de barrio (puerta enrollable + toldo a rayas + letrero)
-    if (h.shopSign) {
-      const face = h.shopFace ?? 'n';
-      const isNS = face === 'n' || face === 's';
-      const dir = face === 's' || face === 'e' ? 1 : -1;
-      const sx = isNS ? h.x : h.x + dir * (h.w / 2 + 0.07);
-      const sz = isNS ? h.z + dir * (h.d / 2 + 0.07) : h.z;
-
-      const shutter = new THREE.Mesh(
-        new THREE.BoxGeometry(isNS ? 2.7 : 0.1, 2.2, isNS ? 0.1 : 2.7),
-        shutterMat,
-      );
-      shutter.position.set(sx, 1.12, sz);
-      group.add(shutter);
-
-      const signTex = makeSignTexture(h.shopSign, h.awningAlt ? '#0369a1' : '#b91c1c', '#fef08a', '#ffffff');
-      const signMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.8, 1.0),
-        new THREE.MeshBasicMaterial({ map: signTex }),
-      );
-      signMesh.position.set(
-        isNS ? h.x : h.x + dir * (h.w / 2 + 0.16),
-        3.08,
-        isNS ? h.z + dir * (h.d / 2 + 0.16) : h.z,
-      );
-      if (face === 'n') signMesh.rotation.y = Math.PI;
-      else if (face === 'e') signMesh.rotation.y = Math.PI / 2;
-      else if (face === 'w') signMesh.rotation.y = -Math.PI / 2;
-      group.add(signMesh);
-
-      const awning = new THREE.Mesh(
-        new THREE.BoxGeometry(isNS ? 4.2 : 1.3, 0.15, isNS ? 1.3 : 4.2),
-        h.awningAlt ? awningBlueMat : awningRedMat,
-      );
-      awning.position.set(
-        isNS ? h.x : h.x + dir * (h.w / 2 + 0.66),
-        2.46,
-        isNS ? h.z + dir * (h.d / 2 + 0.66) : h.z,
-      );
-      if (isNS) awning.rotation.x = dir * 0.2;
-      else awning.rotation.z = -dir * 0.2;
-      group.add(awning);
-    }
-
-    colliders.push({
-      minX: h.x - h.w / 2,
-      maxX: h.x + h.w / 2,
-      minY: 0,
-      maxY: height,
-      minZ: h.z - h.d / 2,
-      maxZ: h.z + h.d / 2,
-      tag: 'building',
-    });
-    buildingsForMinimap.push({ x: h.x, z: h.z, w: h.w, d: h.d, color: h.color });
-  }
-
-  // 4B. CABLES BAJOS Y FOCOS COLGANTES EN EL CALLEJÓN DE CHAMBERS
-  for (const [x1, z1, x2, z2, y] of [
-    [-14, -4.5, -14, 0.5, 5.0],
-    [-6, -4.5, -6, 0.5, 5.2],
-    [6, -4.5, 6, 0.5, 5.0],
-    [14, -4.5, 14, 0.5, 5.2],
-    [-2.4, -14, 2.4, -14, 5.1],
-    [-2.4, 10, 2.4, 10, 5.1],
-  ] as Array<[number, number, number, number, number]>) {
-    const pts = [
-      new THREE.Vector3(x1, y, z1),
-      new THREE.Vector3((x1 + x2) / 2, y - 0.38, (z1 + z2) / 2),
-      new THREE.Vector3(x2, y, z2),
-    ];
-    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cableMat));
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.22), lampGlowMat);
-    bulb.position.set((x1 + x2) / 2, y - 0.42, (z1 + z2) / 2);
-    group.add(bulb);
-  }
-
-  // 5. CANCHA DE INDOR DEL BARRIO (Sur central: x=0, z=43, a pasos de Jaime Puig Arosemena!)
-  const courtMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(17, 13),
-    new THREE.MeshLambertMaterial({ map: getCourtTexture() }),
-  );
-  courtMesh.rotation.x = -Math.PI / 2;
-  courtMesh.position.set(0, 0.05, 43);
-  group.add(courtMesh);
-
-  const goalMat = new THREE.MeshLambertMaterial({ color: '#f8fafc' });
-  for (const gx of [-7.6, 7.6]) {
-    const postA = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6), goalMat);
-    postA.position.set(gx, 1.1, 40.9);
-    const postB = postA.clone();
-    postB.position.set(gx, 1.1, 45.1);
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.3, 6), goalMat);
-    bar.rotation.x = Math.PI / 2;
-    bar.position.set(gx, 2.2, 43);
-    group.add(postA, postB, bar);
-  }
-
-  // 6. Coberturas tácticas estilo CS2/Free Fire en esquinas, Callejón y Cancha
-  const coverMat = new THREE.MeshLambertMaterial({ color: '#475569' });
-  const crateMat = new THREE.MeshLambertMaterial({ color: '#b45309' });
-  for (const [cx, cz, cw, ch, cd, isCrate] of [
-    [-18.5, -27.5, 2.2, 1.1, 0.65, false],
-    [18.5, -27.5, 2.2, 1.1, 0.65, false],
-    [0, -2, 1.35, 1.1, 1.35, true], // cruce del Callejón de Chambers!
-    [-10, -2, 1.15, 1.0, 0.9, true],
-    [10, -2, 1.15, 1.0, 0.9, false],
-    [-21, 21, 2.1, 1.1, 0.65, false],
-    [21, 21, 2.1, 1.1, 0.65, false],
-    [0, 43, 1.6, 1.1, 1.6, true],
-  ] as Array<[number, number, number, number, number, boolean]>) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cd), isCrate ? crateMat : coverMat);
-    m.position.set(cx, ch / 2, cz);
-    group.add(m);
-    colliders.push({
-      minX: cx - cw / 2,
-      maxX: cx + cw / 2,
-      minY: 0,
-      maxY: ch,
-      minZ: cz - cd / 2,
-      maxZ: cz + cd / 2,
-      tag: 'cover',
-    });
-  }
-
-  // 7. Postes de hormigón, cableado aéreo denso (incluyendo el Callejón!) y rótulos REALES
-  const poleCoords: Array<[number, number]> = [
-    [-47.0, -25.8], // poste dentro del Callejón de Chambers (foto real!)
-    [-30.2, -25.8], // poste salida del Callejón hacia La 20
-    [-18.5, -36.5],
-    [18.5, -36.5],
-    [29.5, -25.2],
-    [-18.5, 20.5],
-    [18.5, 20.5],
-    [0, -36.5],
-    [0, 20.5],
-  ];
-  for (const [px, pz] of poleCoords) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 7.6, 6), poleMat);
-    pole.position.set(px, 3.8, pz);
-    const crossArm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.12), darkMetalMat);
-    crossArm.position.set(px, 6.75, pz);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.1, 0.1), darkMetalMat);
-    arm.position.set(px + (px > 0 ? -0.6 : 0.6), 7.25, pz);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.22), lampGlowMat);
-    lamp.position.set(px + (px > 0 ? -1.12 : 1.12), 7.18, pz);
-    group.add(pole, crossArm, arm, lamp);
-    // Transformador eléctrico cilíndrico en los postes de la 20 y la 19 con Chambers (como foto 3!)
-    if (Math.abs(px) === 18.5 && pz === -36.5) {
-      const trans = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.72, 8), stairTreadMat);
-      trans.position.set(px, 5.9, pz + 0.34);
-      group.add(trans);
-    }
-    colliders.push({ minX: px - 0.24, maxX: px + 0.24, minY: 0, maxY: 7.6, minZ: pz - 0.24, maxZ: pz + 0.24, tag: 'pole' });
-  }
-
-  for (const [[x1, z1], [x2, z2]] of [
-    [[-47.0, -25.8], [-30.2, -25.8]],
-    [[-47.0, -25.8], [-44.0, -36.5]],
-    [[-47.0, -25.8], [-34.5, -36.5]],
-    [[-30.2, -25.8], [-34.5, -36.5]],
-    [[-30.2, -25.8], [-18.5, -36.5]],
-    [[-18.5, -36.5], [0, -36.5]],
-    [[0, -36.5], [18.5, -36.5]],
-    [[18.5, -36.5], [29.5, -25.2]],
-    [[-18.5, -36.5], [-18.5, 20.5]],
-    [[18.5, -36.5], [18.5, 20.5]],
-    [[-18.5, 20.5], [0, 20.5]],
-    [[0, 20.5], [18.5, 20.5]],
-  ] as Array<[[number, number], [number, number]]>) {
-    // Doble línea de cables aéreos como en Street View de Chambers y el Callejón
-    for (const dy of [0, -0.35]) {
-      const pts = [
-        new THREE.Vector3(x1, 6.95 + dy, z1),
-        new THREE.Vector3((x1 + x2) / 2, 6.25 + dy, (z1 + z2) / 2),
-        new THREE.Vector3(x2, 6.95 + dy, z2),
-      ];
-      group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cableMat));
-    }
-  }
-
-  const addStreetSign = (text: string, x: number, y: number, z: number, rotY = 0, bg = '#1d4ed8') => {
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.6, 0.7),
-      new THREE.MeshBasicMaterial({ map: makeSignTexture(text, bg), side: THREE.DoubleSide }),
-    );
-    sign.position.set(x, y, z);
-    sign.rotation.y = rotY;
-    group.add(sign);
+    return out;
   };
-  addStreetSign('CALLE 20 • GENARO C.', -30.2, 4.4, -24.4, 0);
-  addStreetSign('CALLEJÓN CHAMBERS', -30.2, 4.0, -26.8, Math.PI / 2, '#0f766e');
-  addStreetSign('CHAMBERS', -18.5, 4.4, -35.2, Math.PI / 2);
-  addStreetSign('CALLE 19 • SAMBORONDÓN', 29.5, 4.4, -24.0, 0);
-  addStreetSign('JAIME PUIG AROSEMENA', -18.5, 4.3, 21.8, 0);
-  addStreetSign('LA CUADRA (19 Y 20)', 0, 4.3, -4.6, 0, '#0f766e');
 
-  // 7B. PROPS ICÓNICOS REALES DEL CALLEJÓN DE CHAMBERS (de tu foto Street View!)
-  // (a) Tubo gigante de hormigón en el suelo (cobertura táctica en la salida del Callejón)
-  const pipeMat = new THREE.MeshLambertMaterial({ color: '#8f8d85' });
-  const pipeGroup = new THREE.Group();
-  const pipeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 2.35, 10), pipeMat);
-  pipeTube.rotation.z = Math.PI / 2;
-  const pipeBell = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.42, 10), pipeMat);
-  pipeBell.rotation.z = Math.PI / 2;
-  pipeBell.position.x = -1.0;
-  pipeGroup.add(pipeTube, pipeBell);
-  pipeGroup.position.set(-33.4, 0.48, -27.2);
-  pipeGroup.rotation.y = 0.22;
-  group.add(pipeGroup);
-  colliders.push({ minX: -34.7, maxX: -32.1, minY: 0, maxY: 1.02, minZ: -28.0, maxZ: -26.4, tag: 'cover' });
+  // --- Chambers, lado del Estero: frente a la 20 y hasta la 19 ---
+  row('s', N_LINE, -49.5, 11, [
+    { w: 5, f: 1, c: '#c93b8c', g: 'dw', roof: 'zinc', base: '#8e2a66' },
+    { w: 6.5, f: 1, c: '#5b82b8', g: 'wd', lattice: true, base: '#46668f' },
+    { w: 9, f: 2, c: '#d8cbb4', c2: 'block', g: 'kaa', u: 'BdB', stairs: true, dish: true },
+    { w: 7.5, f: 1, c: '#d3b3cb', g: 'wdw', lattice: true, dish: true },
+    { w: 8, f: 1, c: '#a7a498', g: 'gss', roof: 'slab' },
+    { w: 7, f: 1, c: '#d98468', g: 'Dww', base: '#b8674e' },
+    3,
+    { w: 7.5, f: 3, c: 'block', c2: 'block', g: 'gd', u: 'w-w', over: 0.9, balcony: true, tank: true },
+    { w: 7, f: 2, c: '#b8d98f', c2: '#cbe3a4', g: 'sd', u: 'ww', sign: 'BAZAR CHAMBERS', awning: '#e9c84f', over: 0.8 },
+    { w: 7, f: 1, c: '#e6dfcf', g: 'dw', roof: 'zinc' },
+    { w: 9.4, f: 1, c: '#d9a65a', g: 'wdw', porch: 'cage', pc: '#d9a24c', corner: 1 },
+  ]);
+  // --- Chambers, lado de Arosemena, entre la 20 y la 19 ---
+  row('n', S_LINE, X20 + HALF, 12, [
+    { w: 11, f: 3, c: '#e9d5a4', g: 'wDwg', u: 'w-w', porch: 'fence', pc: '#cdb48c', balcony: true, over: 1.2, corner: -1 },
+    { w: 8, f: 1, c: '#f0eee6', g: 'ada', base: 'stone', roof: 'zinc' },
+    { w: 9, f: 2, c: '#eceae2', c2: 'block', g: 'wgw', u: 'w-w', base: 'stone', roof: 'zinc' },
+    3,
+    { w: 7, f: 3, c: '#df9a8c', c2: '#e6c35c', g: 'dw', u: 'Ba', over: 0.8, tank: true },
+    { w: 7, f: 2, c: '#cf6a40', c2: '#e8c25a', g: 'ks', u: 'aa', balcony: true, dish: true },
+    { w: 9.8, f: 2, c: '#cdc8bb', c2: '#e6cf9c', g: '-d-', u: 'aa', roof: 'slab', dish: true, base: '#8f8a7d', corner: 1 },
+  ]);
+  // --- Chambers al este de la 19 ---
+  row('s', N_LINE, X19 + HALF, 11, [
+    { w: 8, f: 1, c: '#6db7e2', g: '-w-', corner: -1 },
+    { w: 10, f: 1, c: '#a8293f', g: 'adw', porch: 'fence', pc: '#b5b0a2', roof: 'tile' },
+    { w: 7, f: 2, c: '#c9e39b', g: 'dw', u: 'ww', over: 0.7, dish: true },
+    { w: 8, f: 2, c: 'block', g: 'gd', u: 'ww', tank: true, roof: 'rebar' },
+    3,
+    { w: 7, f: 1, c: '#d9c7a2', g: 'wd', porch: 'cage', pc: '#b98a6c' },
+    { w: 6, f: 2, c: '#e8ddc2', g: 'sd', u: 'BB', balcony: true },
+    { w: 9.4, f: 1, c: '#8fcab0', g: 'wdg' },
+  ]);
+  row('n', S_LINE, X19 + HALF, 12, [
+    { w: 11, f: 1, c: '#c08a78', g: 'wkw', porch: 'cage', pc: '#e8bfa8', corner: -1 },
+    { w: 8, f: 2, c: '#dba7a4', g: 'gd', u: 'BB', over: 0.9 },
+    { w: 8, f: 2, c: '#c9c2b2', c2: 'block', g: 'dg', u: 'w-', tank: true },
+    3,
+    { w: 8, f: 1, c: '#d8c9ad', g: 'wdw', lattice: true },
+    { w: 9, f: 2, c: '#58b3ab', c2: '#e9e2cf', g: 'ksd', u: 'wdw', stairs: true },
+    { w: 8.4, f: 1, c: '#ecca62', g: 'dww' },
+  ]);
 
-  // (b) Camioneta roja/vino clásica "DATSUN" con baranda negra metálica y lona oscura en la cabina!
-  const datsunG = new THREE.Group();
-  const maroonMat = new THREE.MeshLambertMaterial({ color: '#7c1d24' });
-  const tarpMat = new THREE.MeshLambertMaterial({ color: '#272a30' });
-  const tireMat = new THREE.MeshLambertMaterial({ color: '#18181b' });
-  const rimGrayMat = new THREE.MeshLambertMaterial({ color: '#cbd5e1' });
-  // Balde trasero + cabina delantera (cabina hacia +Z, compuerta "DATSUN" hacia -Z)
-  const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.52, 2.15), maroonMat);
-  bedFloor.position.set(0, 0.62, -0.95);
-  const cabBody = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.62, 1.95), maroonMat);
-  cabBody.position.set(0, 0.68, 1.05);
-  const cabTarp = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.66, 1.55), tarpMat);
-  cabTarp.position.set(0, 1.24, 0.85);
-  const tailgate = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.64, 0.54),
-    new THREE.MeshBasicMaterial({ map: getDatsunTailgateTexture() }),
-  );
-  tailgate.position.set(0, 0.66, -2.04);
-  tailgate.rotation.y = Math.PI;
-  datsunG.add(bedFloor, cabBody, cabTarp, tailgate);
-  // Baranda metálica negra sobre el balde + llanta de repuesto adentro
-  for (const sx of [-0.82, 0.82]) {
-    const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.0), tireMat);
-    railTop.position.set(sx, 1.32, -0.95);
-    const railMid = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 2.0), tireMat);
-    railMid.position.set(sx, 1.08, -0.95);
-    datsunG.add(railTop, railMid);
-    for (const sz of [-1.85, -0.95, -0.05]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.46, 0.05), tireMat);
-      post.position.set(sx, 1.1, sz);
-      datsunG.add(post);
+  // --- La 19 hacia el Estero ---
+  row('e', X19 - HALF, -62, 11, [
+    { w: 5.4, f: 2, c: 'block', g: 'dw', u: 'w', tank: true },
+    { w: 6, f: 1, c: '#8f7bbd', g: 'wd' },
+    { w: 8, f: 1, c: '#c9a98a', g: 'wdw', porch: 'cage', pc: '#a9785a' },
+    { w: 10, f: 1, c: '#e8e2d2', g: 'wwdw', roof: 'slab' },
+    { w: 14, f: 3, c: '#ecebe6', g: '-g-d', u: 'w--w', roof: 'zinc' },
+  ]);
+  row('w', X19 + HALF, -62, 11, [
+    { w: 8, f: 1, c: '#e2d6ba', g: 'wd' },
+    { w: 11.4, f: 2, c: 'block', g: 'g-d', u: 'ww-', roof: 'rebar' },
+    3,
+    { w: 12, f: 1, c: '#dcc06b', g: 'wDwD', porch: 'fence', pc: '#cfc9bb', roof: 'zinc', base: '#8a3f35' },
+    { w: 9, f: 2, c: '#d6d1c4', c2: 'block', g: 'dg', u: 'w-w', dish: true },
+  ]);
+  row('s', -62, X19 - HALF, 6, [
+    { w: 6, f: 2, c: '#c8c3b7', c2: 'block', g: 'dw', u: 'w', over: 0.7 },
+    3,
+    { w: 4.2, f: 1, c: '#b23b34', g: 'g', roof: 'slab' },
+  ]);
+
+  // --- La 19 entre Chambers y Arosemena ---
+  row('e', X19 - HALF, S_LINE + 12, 11, [
+    { w: 9, f: 2, c: '#8fd8a8', c2: '#a9e2bc', g: 'kwd', u: 'wdw', stairs: true },
+    { w: 7.5, f: 2, c: '#c7c1b3', g: 'gw', u: 'ww', over: 0.8, sign: 'PELUQUERIA' },
+    { w: 7.3, f: 1, c: 'block', g: 'wdw', porch: 'cage', pc: '#c9c2b0' },
+    3,
+    { w: 7, f: 2, c: '#eadcb8', g: 'sd', u: 'aa', balcony: true, sign: 'DESPENSA LA 19', awning: '#d9534a' },
+    { w: 8, f: 3, c: '#b4b0a5', c2: 'block', g: 'gd', u: 'ww', roof: 'rebar' },
+  ]);
+  row('w', X19 + HALF, S_LINE + 12, 11, [
+    { w: 9, f: 3, c: '#e9e4d6', c2: 'block', g: 'w-w', u: 'w-w', tank: true, dish: true },
+    { w: 9, f: 1, c: '#dfcfaa', g: 'lOl', base: 'stone', roof: 'tile' },
+    { w: 8, f: 2, c: '#e7b8ae', g: 'wdw', u: 'wB', porch: 'fence', pc: '#2f3338' },
+    3,
+    { w: 7, f: 1, c: '#b8b3a7', g: 'gs', sign: 'TALLER DE MOTOS', roof: 'slab' },
+    { w: 9, f: 2, c: '#9fdac0', c2: '#d7efe2', g: 'dwk', u: 'wdw', stairs: true },
+    { w: 7.8, f: 1, c: '#57bdb8', g: 'wdw', porch: 'cage', pc: '#7fd0ca', roof: 'tile', base: '#d8849a', corner: 1 },
+  ]);
+
+  // --- La 20 entre Chambers y Arosemena ---
+  row('w', X20 + HALF, S_LINE + 12, 11, [
+    { w: 8, f: 2, c: '#e2d5b6', g: 'gdw', u: 'ww', over: 0.9, tank: true },
+    { w: 9, f: 1, c: '#cfa9b4', g: 'dwk', stairs: true },
+    { w: 6, f: 2, c: '#e39aae', g: 'dw', u: 'ww', balcony: true },
+    3,
+    { w: 7.8, f: 1, c: '#6cc3bd', g: 'sdw', sign: 'PANADERIA', awning: '#f0e2c0' },
+    { w: 8, f: 2, c: 'block', g: 'gd', u: 'w-w', dish: true },
+  ]);
+  row('e', X20 - HALF, 17, 11, [
+    { w: 9, f: 1, c: 'block', g: '-w-', roof: 'slab' },
+    { w: 8, f: 1, c: '#5fc4bd', g: 'wdw', sign: 'TIENDA LA 20', awning: '#3f9f98' },
+    { w: 7.5, f: 2, c: '#e56a7e', g: 'dw', u: 'ww', over: 0.7 },
+    3,
+    { w: 9, f: 4, c: '#1f8f72', c2: '#3fae93', g: 'lOl', u: 'BwB', balcony: true, roof: 'slab', corner: 1 },
+    { w: 8, f: 2, c: '#d8c3b0', c2: '#e8dcc4', g: 'kd', u: 'dw', stairs: true, tank: true },
+    { w: 9.9, f: 2, c: '#ee7b2d', c2: '#dfd0ae', g: 'llg', u: 'w-w', corner: 1, roof: 'zinc' },
+  ]);
+
+  // --- Jaime Puig Arosemena ---
+  row('s', Z_ARO - HALF, X20 + HALF, 11, [
+    { w: 10, f: 2, c: '#ecebe4', g: 'gww', u: 'dw', balcony: true, over: 0.8, corner: -1 },
+    { w: 7, f: 1, c: '#5fc0c4', g: 'wdw', roof: 'tile' },
+    { w: 8, f: 2, c: '#c7c1b3', c2: 'block', g: 'sd', u: 'ww', sign: 'FERRETERIA' },
+    3,
+    { w: 8, f: 1, c: '#e8dcbc', g: 'wdg', porch: 'cage', pc: '#b9c9a0' },
+    { w: 8, f: 2, c: '#dfa6b6', g: 'dww', u: 'wdw', stairs: true },
+    { w: 10.8, f: 2, c: '#2443a8', c2: 'block', g: 'sks', u: 'B-B', sign: 'CYBER LA 20', corner: 1 },
+  ]);
+  row('s', Z_ARO - HALF, -EDGE - 8, 11, filler(-EDGE - 8, X20 - HALF - 11, [3]));
+  row('s', Z_ARO - HALF, X19 + HALF + 11, 11, filler(X19 + HALF + 11, EDGE + 8, [2]));
+  row('n', Z_ARO + HALF, -EDGE - 8, 11, filler(-EDGE - 8, X20 - HALF));
+  row('n', Z_ARO + HALF, X20 + HALF, 11, filler(X20 + HALF, X19 - HALF));
+  row('n', Z_ARO + HALF, X19 + HALF, 11, filler(X19 + HALF, EDGE + 8));
+
+  // --- El callejón Chambers: casas bajas, cada una un poco corrida respecto a la otra ---
+  const alley = (side: 1 | -1, start: number, depth: number, items: Row) => {
+    let x = start;
+    for (const it of items) {
+      if (typeof it === 'number') {
+        x -= it;
+        continue;
+      }
+      const c = x - it.w / 2;
+      kit.house(it, c, alleyZ(c) + side * 4.6, side > 0 ? 'n' : 's', depth);
+      x -= it.w;
+    }
+  };
+  alley(-1, -49.5, 8.5, [
+    { w: 9, f: 2, c: '#ea7a2c', c2: '#e88b45', g: 'wd', u: 'wd', stairs: true },
+    { w: 6, f: 2, c: '#9fd6ea', g: 'dw', u: 'B', balcony: true, tank: true },
+    { w: 7, f: 1, c: '#e2a27a', g: 'Bd', roof: 'zinc' },
+    { w: 7, f: 1, c: '#ead884', g: 'wD', roof: 'zinc' },
+    { w: 7, f: 1, c: '#cbb0d6', g: 'wdw', base: 'stone' },
+    { w: 7.5, f: 1, c: '#dcae45', g: 'dww' },
+    { w: 8, f: 2, c: 'block', g: 'gd', u: 'w-', roof: 'rebar' },
+  ]);
+  alley(1, -57, 9, [
+    { w: 8, f: 2, c: 'block', g: 'kw', u: 'dw', balcony: true, roof: 'slab' },
+    { w: 7.5, f: 1, c: '#6fc3b4', g: 'wdw', porch: 'picket' },
+    4.5,
+    { w: 8, f: 1, c: '#de8f74', g: 'wd', lattice: true },
+    { w: 8.5, f: 2, c: '#c9c3b5', c2: 'block', g: 'gd', u: 'ww', tank: true },
+  ]);
+
+  // Manzanas de fondo: cierran la vista más allá del borde jugable
+  kit.at(0, 0, 0);
+  const backdrop = (x: number, z: number, w: number, d: number) => {
+    const h = 3.1 * (1 + Math.floor(rnd() * 2.5));
+    const c = pick(PASTEL);
+    b.box(c === 'block' ? kit.block : kit.paint, c === 'block' ? '#ffffff' : c, x, h / 2, z, w, h, d, { tile: 2.8 });
+    b.box(kit.zinc, '#c4c9c8', x, h + 0.15, z, w + 0.5, 0.1, d + 0.5, { tile: 2.4, rx: 0.04 });
+  };
+  for (let z = -70; z < 116; z += 9) {
+    if (Math.abs(z) > 10 && Math.abs(z - Z_ARO) > 10) backdrop(110, z, 11, 8.8);
+    if (z > 34 && Math.abs(z - Z_ARO) > 10) backdrop(-110, z, 11, 8.8);
+  }
+  backdrop(-108, 22, 8, 12);
+  for (let x = -100; x < 104; x += 9) if (Math.abs(x - X20) > 9 && Math.abs(x - X19) > 9) backdrop(x, 104, 8.8, 9);
+
+  // ===== 4. Piezas sueltas =====
+  const crate = (x: number, z: number, w: number, h: number, d: number, color: string, mat: THREE.Material = kit.plain) => {
+    kit.at(0, 0, 0);
+    b.box(mat, color, x, h / 2, z, w, h, d, { tile: 2.6, ao: 0.75, shadow: true });
+    colliders.push({ minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: h, minZ: z - d / 2, maxZ: z + d / 2, tag: 'cover' });
+  };
+
+  // Remolque celeste y blanco de la esquina de la 20 y Chambers
+  kit.at(-20.5, 2.55, 0);
+  for (let i = 0; i < 5; i++) b.box(kit.plain, i % 2 ? '#eef2f4' : '#2f86d6', 0, 1.32 + i * 0.5, 0, 10.5, 0.5, 2.3, { shadow: i === 4 });
+  b.box(kit.plain, '#4f565b', 0, 3.86, 0, 10.8, 0.12, 2.6);
+  b.box(kit.plain, '#20242a', 0, 0.98, 0, 10.5, 0.2, 1.7);
+  for (let i = 0; i < 5; i++) b.decal(kit.atlas, FACADE.star, -3 + i * 1.5, 2.32, -1.17, 0.42, 0.42, Math.PI);
+  kit.sign('BIENVENIDOS AL BARRIO', 0, 2.82, -1.18, 4.2, 0.46, Math.PI);
+  for (const wx of [-4, -3, 3.6]) for (const wz of [-0.9, 0.9]) b.geo(kit.plain, '#1b1c1e', WHEEL, wx, 0.48, wz, { rx: Math.PI / 2 });
+  kit.solid(-5.25, 5.25, -1.15, 1.15, 3.9, 'vehicle');
+
+  // Quiosco de la esquina de enfrente, con su patio de parqueo
+  kit.at(-45, 9.5, 0);
+  b.floor(kit.sidewalk, '#b9b2a4', -2.5, 0.05, 1.8, 14, 11.5, 1.6);
+  b.box(kit.plain, '#5e4634', 0, 1.15, 0, 3.4, 2.3, 2.2, { ao: 0.7, shadow: true });
+  b.decal(kit.atlas, FACADE.mural, 0, 1.2, -1.13, 2.6, 1.3, Math.PI);
+  b.box(kit.zinc, '#e8dcc8', 0, 2.42, -0.5, 4.2, 0.08, 3.6, { tile: 2, rx: 0.08 });
+  kit.sign('JUGOS Y BATIDOS', 0, 2.1, -1.2, 3, 0.5, Math.PI);
+  kit.solid(-1.7, 1.7, -1.1, 1.1, 2.4, 'building');
+
+  // Carretilla de comida en Chambers y mesas junto a la 19
+  kit.at(23, -4.9, 0);
+  b.box(kit.plain, '#e9e4d8', 0, 0.75, 0, 2, 0.9, 0.9);
+  b.geo(kit.plain, '#e2483d', UMBRELLA, 0, 2.35, 0);
+  b.box(kit.plain, '#8d8a81', 0, 1.5, 0, 0.06, 1.5, 0.06);
+  kit.sign('ENCEBOLLADOS', 0, 0.78, 0.47, 1.8, 0.4);
+  kit.solid(-1, 1, -0.45, 0.45, 1.2, 'cover');
+
+  // Autos genéricos, sin placas
+  const car = (x: number, z: number, ry: number, color: string, kind: 'sedan' | 'van' | 'suv' = 'sedan') => {
+    kit.at(x, z, ry);
+    const L = kind === 'van' ? 4.6 : 4.2;
+    const top = kind === 'van' ? 1.85 : kind === 'suv' ? 1.7 : 1.42;
+    b.box(kit.plain, color, 0, 0.62, 0, 1.75, 0.6, L, { ao: 0.6, shadow: true });
+    const cl = kind === 'van' ? 3.6 : kind === 'suv' ? 2.8 : 2.1;
+    const cz = kind === 'sedan' ? -0.15 : -0.4;
+    b.box(kit.plain, '#232b33', 0, (0.9 + top) / 2, cz, 1.58, top - 0.9, cl);
+    b.box(kit.plain, color, 0, top, cz, 1.5, 0.08, cl - 0.35);
+    for (const s of [-1, 1]) {
+      b.box(kit.plain, '#f3ecc9', s * 0.6, 0.7, L / 2, 0.35, 0.16, 0.06);
+      b.box(kit.plain, '#b3271f', s * 0.62, 0.74, -L / 2, 0.3, 0.16, 0.06);
+      for (const wz of [-1.3, 1.3]) b.geo(kit.plain, '#1a1b1d', TYRE, s * 0.8, 0.32, wz, { rz: Math.PI / 2 });
+    }
+    kit.solid(-0.9, 0.9, -L / 2, L / 2, top, 'vehicle');
+  };
+  const E = Math.PI / 2;
+  car(-3.5, 3.1, E, '#c5262c');
+  car(2, 3.1, E, '#7c1f2b');
+  car(-9.5, 3.1, -E, '#8d2230');
+  car(60, -3.1, E, '#c23a35');
+  car(72, 3.1, E, '#2f3a49');
+  car(X19 - 3.1, -14, 0, '#eceae4', 'van');
+  car(X19 - 3.1, -20.5, 0, '#28303c');
+  car(X20 + 3.1, 22, Math.PI, '#c9ccd0', 'suv');
+  car(X20 + 3.1, 28, Math.PI, '#33383f');
+  car(X20 - 3.1, 55, 0, '#d9b52f');
+  car(X19 + 3.1, 48, 0, '#a82a2a');
+  car(X19 - 3.1, 40, 0, '#353b42');
+  car(-20, Z_ARO - 3, E, '#b9ac8c', 'suv');
+  car(14, Z_ARO + 3, -E, '#e0b62c');
+  car(-49, 14.5, 0, '#4d555c', 'suv');
+
+  // Lo que da vida al callejón: camioneta con baranda, tubo de hormigón, sacos, moto y pérgola en la terraza
+  car(-62, alleyZ(-62) + 2.9, E, '#7a2026');
+  for (const s of [-0.8, 0.8]) for (const y of [1.1, 1.35]) b.box(kit.plain, '#1d2024', s, y, -1.15, 0.05, 0.05, 1.8);
+  kit.at(-53.5, 6, 0);
+  b.geo(kit.plain, '#a29f95', PIPE, 0, 0.5, 0, { rz: E });
+  b.geo(kit.plain, '#b0ada3', PIPE_RIM, -1.1, 0.5, 0, { rz: E });
+  kit.solid(-1.3, 1.3, -0.55, 0.55, 1.02, 'cover');
+  kit.at(-88.5, alleyZ(-89) - 3.9, 0);
+  for (const [x, y] of [[-0.75, 0.2], [0, 0.2], [0.75, 0.2], [-0.38, 0.55], [0.38, 0.55]]) b.box(kit.plain, '#e5e2d8', x, y, 0, 0.7, 0.36, 0.48);
+  kit.solid(-1.1, 1.1, -0.3, 0.3, 0.75, 'cover');
+  kit.at(-84.8, alleyZ(-85) - 3.7, 0.5);
+  b.box(kit.plain, '#b3262b', 0, 0.66, 0.1, 0.32, 0.36, 0.8);
+  b.box(kit.plain, '#1d2024', 0, 0.9, -0.25, 0.3, 0.12, 0.7);
+  b.box(kit.plain, '#1d2024', 0, 1.05, 0.5, 0.7, 0.05, 0.05);
+  for (const wz of [-0.6, 0.62]) b.geo(kit.plain, '#1a1b1d', TYRE, 0, 0.32, wz, { rz: E });
+  kit.at(-61, alleyZ(-61) + 8.2, 0);
+  for (const x of [-2, 2]) for (const z of [-1.6, 1.6]) b.box(kit.plain, '#8a6b48', x, 7.4, z, 0.14, 2.3, 0.14);
+  for (const x of [-2, -1, 0, 1, 2]) b.box(kit.plain, '#96754f', x, 8.6, 0, 0.12, 0.12, 3.8);
+  for (const z of [-1.6, 1.6]) b.box(kit.plain, '#8a6b48', 0, 8.48, z, 4.4, 0.12, 0.12);
+
+  // Árboles: almendros de copa ancha y un ciprés tras la cerca de la esquina
+  const tree = (x: number, z: number, s = 1) => {
+    kit.at(x, z, rnd() * 6);
+    b.geo(kit.plain, '#6b5540', TRUNK, 0, 1.6 * s, 0);
+    const g = pick(['#4f7d3a', '#5b8a42', '#456f35']);
+    b.geo(kit.plain, g, CROWN, 0, 3.9 * s, 0, { shadow: false });
+    b.geo(kit.plain, '#6a9a4c', CROWN_S, 1.2, 4.4 * s, 0.5);
+    b.geo(kit.plain, '#3f6732', CROWN_S, -1.1, 3.6 * s, -0.7);
+    colliders.push({ minX: x - 0.35, maxX: x + 0.35, minY: 0, maxY: 3.6, minZ: z - 0.35, maxZ: z + 0.35, tag: 'tree' });
+  };
+  for (const [x, z] of [
+    [-14, 22], [14, 23], [-14, 57], [13, 57], [-62, 44], [-78, 52], [-88, 40], [-66, 57], [62, 30], [80, 34], [66, 52], [88, 50],
+    [-12, -27], [12, -34], [-24, -24], [62, -34], [80, -40], [70, -58], [88, -28], [-73, 24], [-28, 14.6],
+  ]) tree(x, z, 0.85 + rnd() * 0.35);
+  kit.at(X20 + 8.2, 7.6, 0);
+  b.geo(kit.plain, '#23472c', CYPRESS, 0, 1.6, 0);
+
+  // ===== 5. Patio central con la cancha (añadida para jugar) =====
+  const court = { x: 0, z: 40, w: 22, d: 14 };
+  kit.at(court.x, court.z, 0);
+  b.floor(kit.sidewalk, '#c2bcae', 0, 0.03, 0, 30, 24, 2);
+  b.floor(kit.plain, '#3c7f63', 0, 0.045, 0, court.w, court.d);
+  const line = (x: number, z: number, w: number, d: number) => b.floor(kit.plain, '#e8ebe4', x, 0.06, z, w, d);
+  for (const s of [-1, 1]) {
+    line(0, s * 6.7, 21.4, 0.12);
+    line(s * 10.7, 0, 0.12, 13.4);
+    line(s * 7.6, 0, 0.12, 7);
+    line(s * 9.15, 3.5, 3.1, 0.12);
+    line(s * 9.15, -3.5, 3.1, 0.12);
+    for (const pz of [-1.8, 1.8]) b.box(kit.plain, '#f2f2ee', s * 10.7, 1.1, pz, 0.12, 2.2, 0.12);
+    b.box(kit.plain, '#f2f2ee', s * 10.7, 2.2, 0, 0.12, 0.12, 3.7);
+    b.decal(kit.atlas, FACADE.cage, s * 11.4, 1.1, 0, 3.6, 2.2, E);
+  }
+  line(0, 0, 0.12, 13.4);
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6;
+    b.floor(kit.plain, '#e8ebe4', Math.cos(a) * 2, 0.06, Math.sin(a) * 2, 0.12, 1.05, 0, -a);
+  }
+  // Graderío bajo: dos escalones que sirven de cobertura
+  b.box(kit.sidewalk, '#cfc9bc', 0, 0.3, -9.2, 13, 0.6, 1.6, { tile: 1.6 });
+  b.box(kit.sidewalk, '#bdb7aa', 0, 0.6, -10.4, 13, 1.2, 1, { tile: 1.6 });
+  kit.solid(-6.5, 6.5, -10.9, -9.9, 1.2, 'cover');
+  kit.solid(-6.5, 6.5, -9.9, -8.4, 0.6, 'cover');
+  kit.walk(-6.5, 6.5, -10.9, -9.9, 1.2);
+  kit.walk(-6.5, 6.5, -9.9, -8.4, 0.6);
+
+  // Coberturas: muros de bloque, arena, tanques y tablas, como en cualquier obra del barrio
+  for (const [x, z, w, d] of [
+    [-10, 53, 4, 0.3], [10, 53.5, 4, 0.3], [-13.5, 32, 0.3, 4], [13.5, 48, 0.3, 4],
+    [-68, 48, 6, 0.3], [-82, 58, 0.3, 5], [-76, 38, 5, 0.3], [-60, 36, 0.3, 5],
+    [60, 40, 6, 0.3], [74, 46, 0.3, 6], [84, 42, 5, 0.3], [70, 26, 5, 0.3], [62, 55, 5, 0.3],
+    [58, -28, 5, 0.3], [74, -46, 6, 0.3], [64, -48, 0.3, 5], [84, -54, 5, 0.3], [84, -36, 0.3, 5],
+    [4, -26, 5, 0.3], [-20, -25, 0.3, 4],
+  ]) crate(x, z, w, 1.25, d, '#ffffff', kit.block);
+  for (const [x, z, w, h, d, c] of [
+    [12, -4.9, 1.3, 1.1, 1.1, '#b9763d'], [-41, -5.2, 1.2, 1, 1.2, '#b9763d'], [X19 + 5.2, 30, 1.2, 1.1, 1.2, '#b9763d'],
+    [X20 - 5.2, 44, 1.2, 1.1, 1.2, '#8b6a45'], [X20 + 1, 64, 2.2, 1, 0.7, '#c9c4b8'], [X19 - 1, 62, 2.2, 1, 0.7, '#c9c4b8'],
+    [48, -2.2, 2.2, 1, 0.7, '#c9c4b8'], [X19 + 1.2, -34, 2.2, 1, 0.7, '#c9c4b8'], [18, 1.6, 2.2, 1, 0.7, '#c9c4b8'],
+    [0, 40, 1.6, 1.15, 1.6, '#b9763d'], [4.4, -58, 1.2, 1.45, 1.2, '#b9763d'], [-65, 6.6, 1.4, 1, 1.4, '#8b6a45'],
+    [-80, 11.6, 1.6, 0.95, 1.2, '#9b968b'], [44, Z_ARO + 5.2, 1.2, 1.1, 1.2, '#8b6a45'], [-52, Z_ARO - 5.2, 1.2, 1.1, 1.2, '#b9763d'],
+  ] as Array<[number, number, number, number, number, string]>) {
+    crate(x, z, w, h, d, c);
+    if (w === 2.2) b.box(kit.plain, '#e8762c', x, 0.72, z, w + 0.02, 0.24, d + 0.02); // valla de obra
+  }
+  // Monte bajo en los solares
+  kit.at(0, 0, 0);
+  for (let i = 0; i < 150; i++) {
+    const x = rnd() * 186 - 93;
+    const z = rnd() * 150 - 78;
+    if (z < shoreAt(x) + 2 || Math.hypot(x, z - 40) < 17) continue;
+    if (colliders.some((c) => x > c.minX - 0.5 && x < c.maxX + 0.5 && z > c.minZ - 0.5 && z < c.maxZ + 0.5)) continue;
+    if (Math.abs(z) < 7.5 || Math.abs(z - Z_ARO) < 7.5 || (Math.abs(x - X20) < 7.5 && z > 0) || Math.abs(x - X19) < 7.5) continue;
+    if (x < -40 && Math.abs(z - alleyZ(x)) < 3.6) continue;
+    b.geo(kit.plain, pick(['#7d8f4e', '#65803f', '#93995c']), WEED, x, 0.08, z, { ry: rnd() * 6 });
+  }
+
+  // ===== 6. Postes y la maraña de cables =====
+  const poles: Array<[number, number]> = [];
+  const pole = (x: number, z: number, o: { lamp?: number; box?: boolean; wood?: boolean; paint?: string } = {}) => {
+    kit.at(x, z, o.lamp ?? 0);
+    b.geo(kit.plain, o.wood ? '#7d6a50' : '#a5a196', POLE, 0, 4.2, 0, { rz: o.wood ? 0.05 : 0 });
+    if (!o.wood) b.geo(kit.plain, o.paint ?? '#5b8f86', POLE_BASE, 0, 0.8, 0);
+    for (const y of [7.9, 7.2]) b.box(kit.plain, '#4a4741', 0, y, 0, 1.5, 0.09, 0.09);
+    if (o.lamp !== undefined) {
+      b.box(kit.plain, '#7f7c74', 0, 7.0, 0.9, 0.07, 0.07, 1.8, { rx: -0.16 });
+      b.box(kit.plain, '#dcdcd2', 0, 7.18, 1.95, 0.28, 0.12, 0.6);
+    }
+    if (o.box) b.geo(kit.plain, '#8b9191', TRAFO, 0.42, 6.5, 0.1);
+    colliders.push({ minX: x - 0.22, maxX: x + 0.22, minY: 0, maxY: 8, minZ: z - 0.22, maxZ: z + 0.22, tag: 'pole' });
+    poles.push([x, z]);
+  };
+  const cable: number[] = [];
+  const wire = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, sag: number) => {
+    const n = 5;
+    for (let i = 0; i < n; i++) {
+      for (const t of [i / n, (i + 1) / n]) {
+        cable.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), z0 + (z1 - z0) * t);
+      }
+    }
+  };
+  const line2 = (pts: Array<[number, number]>, lines = 7) => {
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, z0] = pts[i - 1];
+      const [x1, z1] = pts[i];
+      for (let k = 0; k < lines; k++) {
+        const y = 7.95 - k * 0.24;
+        const off = (k % 3) * 0.35 - 0.35;
+        const nx = Math.abs(z1 - z0) > Math.abs(x1 - x0) ? off : 0;
+        const nz = nx ? 0 : off;
+        wire(x0 + nx, y, z0 + nz, x1 + nx, y - rnd() * 0.15, z1 + nz, 0.25 + rnd() * 0.75);
+      }
+    }
+  };
+  const S = HALF - 1.9; // los postes van junto al bordillo
+  const chPoles: Array<[number, number]> = [[X20 - 6.4, S], [-13, S], [9, S], [X19 - S, S], [X19 + 18, S], [X19 + 40, S], [X19 + 60, S]];
+  const p20: Array<[number, number]> = [[X20 - S, 20], [X20 - S, 40], [X20 - S, 58], [X20 - S, Z_ARO - S]];
+  const p19: Array<[number, number]> = [[X19 - S, 26], [X19 + S, 46], [X19 - S, 58], [X19 + S, Z_ARO - S]];
+  const p19n: Array<[number, number]> = [[X19 - S, -24], [X19 - S, -42], [X19 - S, -57]];
+  const pAlley: Array<[number, number]> = [[-58, alleyZ(-58) - 3.4], [-74, alleyZ(-74) - 3.4], [-90, alleyZ(-90) - 3.4]];
+  const pAro: Array<[number, number]> = [[-92, Z_ARO - S], [-66, Z_ARO - S], [-8, Z_ARO - S], [16, Z_ARO - S], [62, Z_ARO - S], [90, Z_ARO - S]];
+  chPoles.forEach(([x, z], i) => pole(x, z, { lamp: Math.PI, box: i === 3 || i === 0, paint: i % 2 ? '#7fa7c4' : '#4f8f6d' }));
+  p20.forEach(([x, z], i) => pole(x, z, { lamp: E, box: i === 1 || i === 3 }));
+  p19.forEach(([x, z], i) => pole(x, z, { lamp: x < X19 ? E : -E, box: i === 3, paint: '#c9d3d6' }));
+  p19n.forEach(([x, z], i) => pole(x, z, { lamp: E, box: i === 0 }));
+  pAlley.forEach(([x, z]) => pole(x, z, { wood: true }));
+  pAro.forEach(([x, z]) => pole(x, z, { lamp: Math.PI }));
+  line2(chPoles, 9);
+  line2([chPoles[0], ...p20], 7);
+  line2([chPoles[3], ...p19], 8);
+  line2([chPoles[3], ...p19n], 6);
+  line2([chPoles[0], ...pAlley], 5);
+  line2([pAro[0], pAro[1], p20[3], pAro[2], pAro[3], p19[3], pAro[4], pAro[5]], 7);
+  // Acometidas: de cada poste salen cables a las casas de enfrente
+  for (const [px, pz] of poles) {
+    for (let k = 0; k < 5; k++) {
+      const a = rnd() * Math.PI * 2;
+      const len = 8 + rnd() * 5;
+      wire(px, 7.4, pz, px + Math.cos(a) * len, 3.6 + rnd() * 2.6, pz + Math.sin(a) * len, 0.4);
     }
   }
-  const spareTire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 8), tireMat);
-  spareTire.position.set(-0.35, 1.0, -0.35);
-  datsunG.add(spareTire);
-  // 4 ruedas
-  const dWheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.22, 10);
-  dWheelGeo.rotateZ(Math.PI / 2);
-  for (const [wx, wz] of [[-0.86, 1.25], [0.86, 1.25], [-0.86, -1.15], [0.86, -1.15]]) {
-    const w = new THREE.Mesh(dWheelGeo, tireMat);
-    w.position.set(wx, 0.34, wz);
-    const hub = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.16), rimGrayMat);
-    hub.position.set(wx, 0.34, wz);
-    datsunG.add(w, hub);
+  const cableGeo = new THREE.BufferGeometry();
+  cableGeo.setAttribute('position', new THREE.Float32BufferAttribute(cable, 3));
+  group.add(new THREE.LineSegments(cableGeo, new THREE.LineBasicMaterial({ color: '#25262a' })));
+
+  // Zapatos colgados de los cables de la 19 y Arosemena
+  kit.at(0, 0, 0);
+  for (const [dx, y] of [[-3.4, 6.2], [-1.2, 5.9], [-0.4, 6.1], [2.4, 6]]) {
+    const z = Z_ARO - S;
+    b.box(kit.plain, '#c9c9c4', X19 + dx, y + 0.35, z, 0.02, 0.8, 0.02);
+    for (const s of [0, 0.16]) b.box(kit.plain, pick(['#e8e8e8', '#2b2b2b', '#b33a3a']), X19 + dx + s, y - 0.1 - s, z, 0.12, 0.13, 0.32, { rx: 0.5 });
   }
-  datsunG.position.set(-41.5, 0, -27.4);
-  datsunG.rotation.y = Math.PI / 2; // apuntando hacia La 20 (+X), compuerta "DATSUN" visible desde el Callejón!
-  group.add(datsunG);
-  colliders.push({ minX: -43.7, maxX: -39.3, minY: 0, maxY: 1.65, minZ: -28.4, maxZ: -26.4, tag: 'vehicle' });
 
-  // (c) Sacos blancos de arena/escombros apilados junto a la casa amarilla (lado derecho del Callejón)
-  const sackMat = new THREE.MeshLambertMaterial({ color: '#e7e5de' });
-  for (const [sx, sy, sz] of [
-    [-42.2, 0.22, -35.8],
-    [-42.9, 0.22, -35.75],
-    [-43.6, 0.22, -35.8],
-    [-42.55, 0.54, -35.85],
-    [-43.25, 0.54, -35.85],
-  ]) {
-    const sack = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.38, 0.44), sackMat);
-    sack.position.set(sx, sy, sz);
-    group.add(sack);
-  }
-  colliders.push({ minX: -44.0, maxX: -41.8, minY: 0, maxY: 0.78, minZ: -36.2, maxZ: -35.4, tag: 'cover' });
-
-  // (d) Moto estacionada junto a la casa amarilla del Callejón
-  const pMotoG = new THREE.Group();
-  const pMotoFrame = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 1.35), frameMat);
-  pMotoFrame.position.set(0, 0.62, 0);
-  const pMotoSeat = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.62), tireMat);
-  pMotoSeat.position.set(0, 0.9, -0.12);
-  const pMotoBar = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.06, 0.06), tireMat);
-  pMotoBar.position.set(0, 1.04, 0.48);
-  const mWheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.14, 8);
-  mWheelGeo.rotateZ(Math.PI / 2);
-  const mwF = new THREE.Mesh(mWheelGeo, tireMat);
-  mwF.position.set(0, 0.28, 0.58);
-  const mwB = new THREE.Mesh(mWheelGeo, tireMat);
-  mwB.position.set(0, 0.28, -0.58);
-  pMotoG.add(pMotoFrame, pMotoSeat, pMotoBar, mwF, mwB);
-  pMotoG.position.set(-39.4, 0, -35.6);
-  pMotoG.rotation.y = 0.45;
-  pMotoG.rotation.z = -0.12;
-  group.add(pMotoG);
-  colliders.push({ minX: -40.1, maxX: -38.7, minY: 0, maxY: 1.05, minZ: -36.1, maxZ: -35.0, tag: 'cover' });
-
-  // 8. Autos estacionados realistas + Árboles tropicales frondosos (como el mango grande de la foto de La 20!)
-  const addStaticCar = (x: number, z: number, rotY: number, color: string) => {
-    const vg = new THREE.Group();
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.72, 3.9), new THREE.MeshLambertMaterial({ color }));
-    chassis.position.y = 0.62;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.66, 1.9), darkMetalMat);
-    cabin.position.set(0, 1.26, -0.1);
-    vg.add(chassis, cabin);
-    vg.position.set(x, 0, z);
-    vg.rotation.y = rotY;
-    group.add(vg);
-    const isRot = Math.abs(Math.sin(rotY)) > 0.7;
-    colliders.push({
-      minX: x - (isRot ? 2.05 : 1.0),
-      maxX: x + (isRot ? 2.05 : 1.0),
-      minY: 0,
-      maxY: 1.75,
-      minZ: z - (isRot ? 1.0 : 2.05),
-      maxZ: z + (isRot ? 1.0 : 2.05),
-      tag: 'vehicle',
-    });
+  // Letreros verdes de calle, en los postes de cada esquina
+  const corner = (x: number, z: number, y: number, alongX: string, alongZ: string) => {
+    kit.at(x, z, 0);
+    kit.sign(alongX, 0.95, y, 0, 1.8, 0.45, 0, true);
+    kit.sign(alongZ, 0, y - 0.5, 0.95, 1.8, 0.45, E, true);
   };
-  addStaticCar(-19.5, -6, 0, '#1f2937'); // auto oscuro estacionado en La 20 (como la foto real!)
-  addStaticCar(8, -34.5, Math.PI / 2, '#facc15'); // taxi amarillo en Chambers
+  corner(X20 - 6.4, S, 4.4, 'CHAMBERS', 'CALLE 20');
+  corner(X19 - S, S, 4.4, 'CHAMBERS', 'CALLE 19');
+  corner(X20 - S, Z_ARO - S, 4.4, 'J. PUIG AROSEMENA', 'CALLE 20');
+  corner(X19 + S, Z_ARO - S, 4.4, 'J. PUIG AROSEMENA', 'CALLE 19');
+  kit.at(-58, alleyZ(-58) - 3.4, 0);
+  kit.sign('CJON. CHAMBERS', 0.95, 3.6, 0.12, 1.9, 0.45, 0, true);
 
-  const trunkMat = new THREE.MeshLambertMaterial({ color: '#6b3e1b' });
-  const leafDarkMat = new THREE.MeshLambertMaterial({ color: '#1e5631' });
-  const leafLightMat = new THREE.MeshLambertMaterial({ color: '#2e7d32' });
-  for (const [tx, tz] of [
-    [-19, -22], // árbol frondoso en la esquina derecha de Genaro Cucalón (foto real!)
-    [-19, 13],
-    [19, -22],
-    [19, 13],
-    [-46, -24],
-    [46, -24],
-    [-10, -38.5],
-    [10, -38.5],
-  ]) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 3.6, 6), trunkMat);
-    trunk.position.set(tx, 1.8, tz);
-    // Copa frondosa tropical de 3 volúmenes orgánicos (no 1 sola bola geométrica)
-    const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), leafDarkMat);
-    c1.position.set(tx, 4.3, tz);
-    const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 0), leafLightMat);
-    c2.position.set(tx + 1.1, 4.0, tz + 0.6);
-    const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 0), leafDarkMat);
-    c3.position.set(tx - 1.0, 4.1, tz - 0.7);
-    group.add(trunk, c1, c2, c3);
-    colliders.push({ minX: tx - 0.42, maxX: tx + 0.42, minY: 0, maxY: 3.9, minZ: tz - 0.42, maxZ: tz + 0.42, tag: 'tree' });
-  }
-
-  // Nubes tropicales suaves
+  // Nubes ligeras
   const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.78 });
-  for (const [cx, cy, cz, sx] of [
-    [-30, 60, -35, 16],
-    [28, 64, -22, 20],
-    [-8, 58, 36, 17],
-    [40, 62, 24, 15],
-  ]) {
-    const cloud = new THREE.Mesh(new THREE.BoxGeometry(sx, 2.0, sx * 0.55), cloudMat);
+  for (const [cx, cy, cz, sx] of [[-40, 68, -50, 16], [35, 72, -30, 22], [-10, 66, 48, 18], [60, 70, 35, 15]]) {
+    const cloud = new THREE.Mesh(new THREE.BoxGeometry(sx, 2.2, sx * 0.55), cloudMat);
     cloud.position.set(cx, cy, cz);
     group.add(cloud);
   }
 
-  // Puntos de loot en La 20, La 19, Chambers, Callejón, Jaime Puig y Cancha
-  for (const [lx, lz] of [
-    [-24, -28],
-    [-24, -12],
-    [-24, 6],
-    [-24, 24],
-    [24, -28],
-    [24, -12],
-    [24, 6],
-    [24, 24],
-    [-12, -31],
-    [12, -31],
-    [0, -31],
-    [-14, -2],
-    [14, -2],
-    [0, -14],
-    [0, 12],
-    [-10, 26],
-    [10, 26],
-    [0, 26],
-    [-5, 43],
-    [5, 43],
-  ] as Array<[number, number]>) {
-    lootSpawns.push({ x: lx, y: 0.45, z: lz });
-  }
+  b.addTo(group);
 
-  const missionSpots = [
-    { x: -32, z: -31.5, label: 'Salida Callejón de Chambers' },
-    { x: 0, z: -5, label: 'La Cuadra (entre 19 y 20)' },
-    { x: 24, z: -12, label: 'Base Rival — La 19' },
-    { x: 0, z: 46, label: 'Cancha del Barrio' },
+  // ===== 7. Puntos de juego =====
+  const lootSpawns = [...kit.roofLoot];
+  const streetLoot: Array<[number, number]> = [
+    [X20, -1], [X19, 0], [-12, -1], [6, -1.5], [-26, -5.4], [26, -3], [14, -5.4], // Chambers
+    [-52, 2], [-66, 9], [-84, 12], // el callejón
+    [X20, 14], [X20 + 1, 36], [X20 - 1, 52], [X20, 70], // la 20
+    [X19, 16], [X19 + 1, 38], [X19, 54], [X19, 70], [X19, -12], [X19, -28], [X19 - 1, -52], // la 19
+    [-6, 40], [8, 37], [0, 26], [-13, 50], // patio de la cancha
+    [3.5, -52], [-10, -24], [10, -40], // Estero
+    [46, 0], [66, 0], [86, 1], [-72, 44], [-86, 52], [68, 38], [82, 48], [70, -30], [80, -48],
+    [-70, Z_ARO], [0, Z_ARO], [66, Z_ARO], [2.1, 12], [-5, -14],
   ];
-
-  // BANDO 1 (Aliados): salen del CALLEJÓN DE CHAMBERS (La 20)
-  // BANDO 2 (Rivales): salen del otro lado por LA 19 (Samborondón), dejando en la mitad LA CUADRA entre la 19 y la 20!
-  const botSpawns = [
-    { x: -36.5, z: -31.8 }, // Aliado 1 — dentro del Callejón de Chambers
-    { x: -41.5, z: -32.2 }, // Aliado 2 — junto a la Datsun en el Callejón
-    { x: -33.5, z: -32.5 }, // Aliado 3 — salida del Callejón hacia La 20
-    { x: 24, z: -31 },      // Rival 1 — 19 y Chambers
-    { x: 24, z: -16 },      // Rival 2 — Samborondón norte (La 19)
-    { x: 24, z: -2 },       // Rival 3 — salida este en La 19
-    { x: 24, z: 12 },       // Rival 4 — Samborondón sur (La 19)
-    { x: 24, z: 26 },       // Rival 5 — 19 y Jaime Puig
-    { x: 30, z: -24 },      // Rival 6 — flanco este La 19
-    { x: 18.5, z: -2 },     // Rival 7 — avanzando desde La 19 a La Cuadra
-    { x: 14, z: 26 },       // Rival 8 — Jaime Puig lado 19
-  ];
-
-  // 3 TRICIMOTOS AMARILLAS REALES DE GUAYAQUIL listas para subir a tu escuadra + 1 Moto Urbana!
-  const vehicleSpawns: Array<{ x: number; z: number; rotY: number; kind: VehicleKind }> = [
-    { x: -29.5, z: -31.6, rotY: Math.PI / 2, kind: 'tricimoto' }, // ¡Tricimoto en el Callejón de Chambers mirando hacia La 19!
-    { x: -24, z: -2, rotY: 0, kind: 'tricimoto' },                 // Tricimoto de refuerzo en Genaro Cucalón (La 20)
-    { x: 24, z: -13, rotY: Math.PI, kind: 'tricimoto' },           // Tricimoto en La 19 (Base Rival)
-    { x: -24, z: 16, rotY: 0, kind: 'moto' },                      // Moto Urbana en La 20 sur
-  ];
-
-  const pois: PoiLabel[] = [
-    { name: 'ESTERO', x: 0, z: -51 },
-    { name: 'CALLEJÓN', x: -42, z: -31 },
-    { name: 'CHAMBERS', x: 4, z: -31 },
-    { name: 'LA 20', x: -24, z: -4 },
-    { name: 'LA CUADRA', x: 0, z: -2 },
-    { name: 'LA 19', x: 24, z: -4 },
-    { name: 'J. PUIG', x: 0, z: 26 },
-    { name: 'CANCHA', x: 0, z: 43 },
-  ];
+  for (const [x, z] of streetLoot) lootSpawns.push({ x, y: x === 3.5 ? 0.95 : 0.45, z });
 
   return {
     group,
     colliders,
     surfaces,
     lootSpawns,
-    missionSpots,
-    botSpawns,
-    vehicleSpawns,
-    pois,
-    buildingsForMinimap,
+    missionSpots: [
+      { x: -50, z: 1, label: 'Salida del Callejón Chambers' },
+      { x: X20 + 1, z: -2, label: 'La 20 y Chambers' },
+      { x: X19, z: -3, label: 'La 19 y Chambers' },
+      { x: 5, z: 44, label: 'Cancha del Barrio' },
+    ],
+    // Bando aliado: sale del callejón. Bando rival: viene de la 19.
+    botSpawns: [
+      { x: -56, z: 3 }, { x: -61, z: 5 }, { x: -52, z: 1 },
+      { x: X19, z: 1 }, { x: X19, z: -22 }, { x: X19, z: 16 }, { x: X19, z: 40 }, { x: X19, z: 68 },
+      { x: 50, z: 1 }, { x: 22, z: 0 }, { x: 8, z: 45 },
+    ],
+    vehicleSpawns: [
+      { x: -46, z: -1.2, rotY: Math.PI / 2, kind: 'tricimoto' },
+      { x: X20 + 0.5, z: 24, rotY: 0, kind: 'tricimoto' },
+      { x: X19, z: -28, rotY: 0, kind: 'tricimoto' },
+      { x: X20 + 0.5, z: 62, rotY: Math.PI, kind: 'moto' },
+    ],
+    pois: [
+      { name: 'LA 20', x: X20, z: 30 },
+      { name: 'LA 19', x: X19, z: 30 },
+      { name: 'CHAMBERS', x: 0, z: 2 },
+      { name: 'CALLEJÓN', x: -74, z: 11 },
+      { name: 'ESTERO', x: -52, z: -52 },
+      { name: 'CANCHA', x: 0, z: 42 },
+    ],
+    buildingsForMinimap: kit.minimap,
+    minimapBase: { roads, shore: SHORE, court },
     waterMesh,
   };
 }
+
+const ROCK = new THREE.DodecahedronGeometry(0.42, 0);
+const WEED = new THREE.IcosahedronGeometry(0.55, 0).scale(1.3, 0.45, 1);
+const ROOT = new THREE.CylinderGeometry(0.06, 0.1, 1.8, 4);
+const CROWN = new THREE.IcosahedronGeometry(1.9, 0).scale(1.1, 0.72, 1.1);
+const CROWN_S = new THREE.IcosahedronGeometry(1.25, 0).scale(1.1, 0.75, 1.1);
+const TRUNK = new THREE.CylinderGeometry(0.17, 0.28, 3.2, 6);
+const CYPRESS = new THREE.ConeGeometry(0.75, 3, 7);
+const LID = new THREE.CylinderGeometry(0.42, 0.42, 0.04, 10);
+const WHEEL = new THREE.CylinderGeometry(0.48, 0.48, 0.3, 10);
+const PIPE = new THREE.CylinderGeometry(0.48, 0.48, 2.4, 12);
+const PIPE_RIM = new THREE.CylinderGeometry(0.57, 0.57, 0.4, 12);
+const TYRE = new THREE.CylinderGeometry(0.32, 0.32, 0.2, 9);
+const UMBRELLA = new THREE.ConeGeometry(1.5, 0.6, 8);
+const POLE = new THREE.CylinderGeometry(0.12, 0.19, 8.4, 6);
+const POLE_BASE = new THREE.CylinderGeometry(0.2, 0.21, 1.6, 6);
+const TRAFO = new THREE.CylinderGeometry(0.28, 0.28, 0.85, 8);

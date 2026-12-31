@@ -32,7 +32,7 @@ export function safeAppearance(a) {
   };
 }
 
-const LABELS = ['Esquina Tienda La 20', 'Cancha del Barrio', 'Parada Chambers', 'Patio Calle 20 Sur'];
+const LABELS = ['Salida del Callejón Chambers', 'La 20 y Chambers', 'La 19 y Chambers', 'Cancha del Barrio'];
 const EVENTS = new Set(['desplegó su dron educativo', 'completó todas las misiones del barrio', ...LABELS.map((l) => `completó ${l}`)]);
 /** Solo pasan los avisos que genera el propio juego; nunca texto escrito por alguien. */
 export const safeEvent = (t) => (EVENTS.has(t) ? t : null);

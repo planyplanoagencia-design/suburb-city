@@ -31,7 +31,7 @@ Pensado primero para **jugarse online desde el navegador en celulares Android b√
 
 ### 1. Instalar dependencias (solo la primera vez)
 ```powershell
-cd C:\Users\LuisFer\.gemini\antigravity\scratch\suburb-city
+cd $HOME\.gemini\antigravity\scratch\suburb-city
 npm install
 ```
 

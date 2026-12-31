@@ -1621,18 +1621,20 @@ select:focus {
   .hud-top-buttons { order: -1; }
   .mini-hud-btn { font-size: 10px; padding: 3px 9px; min-height: 28px; }
   .hud-toast { font-size: 11px; max-width: 46vw; }
-  .action-prompt { bottom: 92px; width: max-content; max-width: 236px; padding: 4px 12px; border-radius: 12px; font-size: 10.5px; line-height: 1.2; text-align: center; }
+  .action-prompt { bottom: 62px; width: max-content; max-width: 236px; padding: 4px 12px; border-radius: 12px; font-size: 10.5px; line-height: 1.2; text-align: center; }
   .plane-jump-btn:not(.hidden) ~ .action-prompt { display: none; }
-  .plane-jump-btn { bottom: 128px; padding: 10px 18px; font-size: 13px; white-space: nowrap; }
+  .plane-jump-btn { bottom: 100px; padding: 10px 18px; font-size: 13px; white-space: nowrap; }
 
-  .hud-bottom-center { bottom: 6px; width: 236px; padding: 4px 6px; gap: 4px; flex-direction: column-reverse; align-items: stretch; }
-  .bars-column { width: 100%; gap: 3px; }
-  .stat-bar { height: 13px; }
+  .hud-bottom-center { bottom: 4px; width: 260px; padding: 3px 5px; gap: 3px; flex-direction: column-reverse; align-items: stretch; }
+  .bars-column { width: 100%; gap: 4px; flex-direction: row; }
+  .stat-bar { height: 12px; flex: 1; }
+  .stat-bar span { font-size: 8.5px; }
   .loadout-column { justify-content: center; gap: 4px; }
   .weapon-card { flex: 1; min-width: 0; padding: 2px 4px; }
   .weapon-name { font-size: 7.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ammo-count { font-size: 12px; white-space: nowrap; }
-  .quick-item-btn { flex: none; width: 40px; height: 38px; }
+  .quick-item-btn { flex: none; width: 40px; height: 32px; flex-direction: row; gap: 3px; }
+  #btn-use-dash { display: none; } /* en celular ya está el botón táctil del impulso */
 
   .touch-controls { left: env(safe-area-inset-left); right: env(safe-area-inset-right); }
   .joystick-zone { width: 30vw; height: 54vh; }
@@ -1655,4 +1657,37 @@ select:focus {
   .tbtn-lean-l { right: 174px; bottom: 164px; width: 38px; height: 38px; }
   .tbtn-lean-r { right: 128px; bottom: 164px; width: 38px; height: 38px; }
   .tbtn-dash { right: 14px; bottom: 184px; width: 44px; height: 44px; }
+}
+
+/* ==================== LOBBY: JUGAR siempre a la vista en celular horizontal ==================== */
+.no-online .room-code-field { display: none; }
+.no-online .room-row { grid-template-columns: 1fr 1fr; }
+
+@media (orientation: landscape) and (max-height: 500px) {
+  #lobby-screen { padding: 6px; }
+  .lobby-layout { max-height: calc(100dvh - 12px); padding: 6px 10px 58px; backdrop-filter: none; }
+  .lobby-header { margin-bottom: 6px; padding-bottom: 4px; }
+  .brand-tag, .brand-sub, .controls-mini-hint { display: none; }
+  .lobby-main { grid-template-columns: 210px 1fr; gap: 8px; align-items: start; }
+  .preview-stage-hint { display: none; }
+  .stage-top-tools { justify-content: flex-end; }
+  .emote-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 4px 6px; }
+  .emote-btn { padding: 3px 1px; font-size: 8.5px; }
+  .preview-panel { position: sticky; top: 0; height: calc(100dvh - 128px); min-height: 0; }
+  #avatar-preview-canvas { min-height: 0; }
+  .customizer-grid { grid-template-columns: 1fr 1fr; }
+  #btn-start-match { position: fixed; z-index: 2; bottom: 10px; left: 50%; width: min(420px, 80vw); transform: translateX(-50%); padding: 13px 14px; }
+  .victory-card { padding: 10px 16px; }
+  .victory-card h2 { margin: 2px 0; font-size: 22px; }
+  .victory-card p { margin: 4px 0; font-size: 13px; }
+  .victory-stats { grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin: 8px 0 10px; }
+  .victory-stats div { padding: 5px; }
+  .victory-card { width: min(620px, 100%); max-height: calc(100dvh - 12px); overflow-y: auto; }
+  #victory-modal, #playtest-stats-modal { padding: 6px; }
+  .victory-tag { display: none; }
+  #victory-stats { grid-template-columns: repeat(6, 1fr); }
+  #victory-stats strong { font-size: 13px; }
+  .feedback-panel { padding: 6px 8px; margin-bottom: 8px; }
+  .feedback-status { margin: 2px 0 4px; }
+  .feedback-chips { gap: 4px; margin-bottom: 6px; }
 }
