@@ -727,6 +727,7 @@ export class GameEngine {
     if (v === this.vehicleSystem.current) this.leaveVehicle();
     this.rivalRide.eject(i);
     this.vehicleSystem.setWreck(i, WRECK_SECS);
+    this.combatFX.burn(v.pos.x, v.pos.y + 0.5, v.pos.z, 18, 1.3);
     soundFX.impact('metal', v.pos);
     if (mine) {
       this.combatHud.hit();
@@ -879,18 +880,18 @@ export class GameEngine {
       if (mine || p.distanceToSquared(c.position) < 700) soundFX.step(mine ? null : p, p.y > 2, vol);
     };
     // Agachado no haces ruido
-    if (!seated && !c.isAirborne && !c.isCrouching && !c.isProne && !c.isSliding) walk(this, c.position, c.isSprinting ? 0.2 : 0.12, true);
+    if (!seated && !c.isAirborne && !c.isCrouching && !c.isProne && !c.isSliding) walk(this, c.position, c.isSprinting ? 0.07 : 0.04, true);
     for (const b of this.botManager.getAliveBots()) {
-      if (b.passengerSeat < 0) walk(b, b.pos, b.isAlly ? 0.22 : 0.7);
+      if (b.passengerSeat < 0) walk(b, b.pos, b.isAlly ? 0.08 : 0.4);
     }
     for (const [id, rp] of this.net.getRemotePlayers()) {
       const rig = this.remoteRigs.get(id);
-      if (rig && !rp.crouching && !rp.parachuting && !this.vehicleSystem.drivenBy(id)) walk(rig, rig.root.position, this.isFoe(rp) ? 0.7 : 0.3);
+      if (rig && !rp.crouching && !rp.parachuting && !this.vehicleSystem.drivenBy(id)) walk(rig, rig.root.position, this.isFoe(rp) ? 0.4 : 0.1);
     }
   }
 
   private impactSound(tag: string | undefined, at: THREE.Vector3): void {
-    if (tag) soundFX.impact(tag === 'floor' || tag === 'tree' ? 'suelo' : tag === 'cover' || tag === 'pole' || tag === 'vehicle' ? 'metal' : 'pared', at);
+    if (tag) soundFX.impact(tag === 'floor' || tag === 'tree' || tag === 'sacos' ? 'suelo' : tag === 'cover' || tag === 'pole' || tag === 'vehicle' ? 'metal' : 'pared', at);
   }
 
   private showBotShot(from: THREE.Vector3, to: THREE.Vector3, weapon: WeaponId): void {
@@ -1400,6 +1401,7 @@ export class GameEngine {
     this.throwables.update(dt, this.mapData.colliders, this.mapData.surfaces, this.camera.quaternion, this.onThrowEvent);
     this.impactFX.update(dt);
     this.combatFX.update(dt, this.camera);
+    this.hud.setHeading(this.camera.matrixWorld.elements);
 
     // Actualizar Bots Inteligentes del Barrio (Aliados + Escuadras Rivales)
     this.updateBots(dt, airDropping);
@@ -2071,7 +2073,7 @@ export class GameEngine {
 
   private pickThrowable(k: ThrowableType): void {
     this.inv.activeThrowable = k;
-    this.hud.showToast(`${THROWABLES[k].icon} ${THROWABLES[k].name} (${this.inv.throwables[k]})`, 1.2);
+    this.hud.showToast(`${THROWABLES[k].name} (${this.inv.throwables[k]})`, 1.2);
   }
 
   private pickNextAvailableThrowable(): void {
@@ -2099,7 +2101,7 @@ export class GameEngine {
       this.blindPlayer(ev);
       if (!mine) return;
       const n = this.botManager.blindAround(ev.x, ev.y, ev.z, ev.radius, this.mapData.colliders, 4);
-      if (n > 0) this.hud.showToast(n === 1 ? '🔆 ¡1 rival cegado! Atácalo' : `🔆 ¡${n} rivales cegados! Atácalos`, 1.8);
+      if (n > 0) this.hud.showToast(n === 1 ? '¡1 rival cegado! Atácalo' : `¡${n} rivales cegados! Atácalos`, 1.8);
       return;
     }
     if (ev.kind === 'granada') {

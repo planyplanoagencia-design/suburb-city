@@ -3,7 +3,10 @@ import { threeSlim } from './three-slim';
 
 export default defineConfig({
   base: './',
-  plugins: [threeSlim()],
+  plugins: [
+    // La página viaja sin comentarios ni sangrías
+    { name: 'html-liviano', transformIndexHtml: (h: string) => h.replace(/<!--[\s\S]*?-->/g, '').replace(/\n\s+/g, '\n') },
+    threeSlim()],
   server: {
     port: 5173,
     host: true,

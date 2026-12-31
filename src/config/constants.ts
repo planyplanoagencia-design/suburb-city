@@ -143,11 +143,11 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 };
 
 export const THROWABLES: Record<ThrowableType, { icon: string; name: string; max: number }> = {
-  granada: { icon: '💣', name: 'Granada', max: 4 },
-  cegadora: { icon: '🔆', name: 'Cegadora', max: 3 },
-  humo: { icon: '💨', name: 'Humo', max: 4 },
-  globo: { icon: '🎈', name: 'Globo de agua', max: 6 },
-  pintura: { icon: '🎨', name: 'Bomba de pintura', max: 4 },
+  granada: { icon: 'bomb', name: 'Granada', max: 4 },
+  cegadora: { icon: 'flash', name: 'Cegadora', max: 3 },
+  humo: { icon: 'smoke', name: 'Humo', max: 4 },
+  globo: { icon: 'drop', name: 'Globo de agua', max: 6 },
+  pintura: { icon: 'paint', name: 'Bomba de pintura', max: 4 },
 };
 export const THROWABLE_ORDER: readonly ThrowableType[] = ['granada', 'cegadora', 'humo', 'globo', 'pintura'];
 

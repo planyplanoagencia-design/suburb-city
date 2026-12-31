@@ -169,9 +169,10 @@ const RECIPES = {
     for (let i = 0; i < 12; i++) ring(w, 0.06 + Math.random() * 0.35, 0.06, [700 + Math.random() * 1300], 0.012);
   }),
   paso: () => make(0.16, (w) => {
-    hiss(w, 0, 1, 0.012, 1500 + Math.random() * 500, 250);
-    thump(w, 0, 0.5, 95, 0.02);
-    hiss(w, 0.03 + Math.random() * 0.02, 0.28, 0.022, 4200, 1800, 700, 0.01); // la suela raspa
+    // Suela de goma: apoyo blando y un roce apenas; sin el chasquido agudo de antes
+    hiss(w, 0, 0.5, 0.022, 520 + Math.random() * 160, 160, 60, 0.007);
+    thump(w, 0.004, 0.5, 62, 0.03);
+    hiss(w, 0.045, 0.1, 0.03, 1500, 700, 300, 0.02);
   }),
   zinc: () => make(0.3, (w) => {
     hiss(w, 0, 0.6, 0.012, 2500, 400);
@@ -446,7 +447,7 @@ class SoundFXManager {
   }
 
   public step(at: Point | null, roof: boolean, vol: number): void {
-    this.play(roof ? 'zinc' : 'paso', vol, at, 7, true);
+    this.play(roof ? 'zinc' : 'paso', roof ? vol * 0.6 : vol, at, 7, true);
   }
 
   public zombie(kind: 'grunido' | 'zarpazo' | 'deshecho', at: Point): void {

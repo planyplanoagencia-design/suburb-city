@@ -297,13 +297,12 @@ select:focus {
   padding: 10px 14px;
   border: none;
   border-radius: 10px;
-  background: linear-gradient(90deg, #f59e0b, #ea580c);
-  color: #ffffff;
+  background: var(--accent);
+  color: #111827;
   font-size: 14px;
   font-weight: 900;
   letter-spacing: 0.04em;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.35);
 }
 
 .start-btn:active {
@@ -348,7 +347,7 @@ select:focus {
   text-align: center;
   padding: 3px;
   background: rgba(2, 6, 23, 0.9);
-  color: var(--accent-2);
+  color: var(--muted);
 }
 
 .mission-box {
@@ -394,9 +393,8 @@ select:focus {
   gap: 10px;
   padding: 5px 14px;
   border-radius: 999px;
-  background: rgba(9, 15, 28, 0.58);
-  backdrop-filter: blur(6px);
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(9, 15, 28, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   font-size: 11px;
   font-weight: 800;
 }
@@ -408,8 +406,8 @@ select:focus {
 
 .hud-toast {
   background: rgba(2, 6, 23, 0.88);
-  border: 1px solid var(--accent);
-  color: #fef08a;
+  border: 1px solid var(--border);
+  color: #fff;
   padding: 6px 12px;
   border-radius: 8px;
   font-size: 12px;
@@ -433,8 +431,7 @@ select:focus {
   gap: 8px;
   padding: 5px 10px;
   border-radius: 8px;
-  background: rgba(9, 15, 28, 0.58);
-  backdrop-filter: blur(6px);
+  background: rgba(9, 15, 28, 0.68);
   border: 1px solid rgba(255, 255, 255, 0.14);
   font-size: 11px;
   font-weight: 800;
@@ -469,12 +466,11 @@ select:focus {
 .pc-controls-hint {
   position: absolute;
   left: 10px;
-  bottom: 10px;
+  bottom: 88px;
   max-width: 256px;
   padding: 4px 8px;
   border-radius: 8px;
-  background: rgba(9, 15, 28, 0.52);
-  backdrop-filter: blur(5px);
+  background: rgba(9, 15, 28, 0.68);
   border: 1px solid rgba(255, 255, 255, 0.12);
   font-size: 9px;
   line-height: 1.32;
@@ -570,10 +566,12 @@ select:focus {
   left: 50%;
   transform: translateX(-50%);
   z-index: 12;
-  background: rgba(245, 158, 11, 0.94);
-  color: #111827;
+  background: rgba(9, 15, 28, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-left: 3px solid var(--accent);
+  color: #fff;
   padding: 5px 14px;
-  border-radius: 999px;
+  border-radius: 8px;
   font-size: 11.5px;
   font-weight: 900;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
@@ -589,8 +587,7 @@ select:focus {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  background: rgba(9, 15, 28, 0.62);
-  backdrop-filter: blur(7px);
+  background: rgba(9, 15, 28, 0.68);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 12px;
   padding: 6px 10px;
@@ -618,11 +615,11 @@ select:focus {
 }
 
 .shield-bar .bar-fill {
-  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  background: #5f88a8;
 }
 
 .hp-bar .bar-fill {
-  background: linear-gradient(90deg, #16a34a, #4ade80);
+  background: #3f9d5c;
 }
 
 .stat-bar span {
@@ -656,27 +653,23 @@ select:focus {
 
 .weapon-card.active {
   border-color: var(--accent);
-  background: rgba(245, 158, 11, 0.22);
+  background: rgba(30, 41, 59, 0.9);
 }
 
+.weapon-card img { display: block; width: 84px; height: 24px; margin: 1px auto; object-fit: contain; opacity: 0.72; }
+.weapon-card.active img { opacity: 1; }
+#weapon-slot-1 { align-self: stretch; }
 .weapon-card.knife { min-width: 0; width: 46px; flex: none; padding: 4px; position: relative; }
-:is(.knife, .gloo-btn) svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.knife .ico { width: 26px; height: 26px; }
+.dash-btn { font-size: 9px; }
 
-.quick-item-btn.gloo-btn {
-  border-color: #c3cdd4;
-  background: rgba(51, 60, 68, 0.88);
-}
-
-.quick-item-btn.throw-btn {
-  border-color: #ec4899;
-  background: rgba(80, 7, 36, 0.88);
-}
-
-.quick-item-btn.dash-btn {
-  border-color: #38bdf8;
-  background: rgba(12, 74, 110, 0.9);
-  font-size: 9px;
-}
+/* Brújula: la cinta corre bajo una marca fija */
+#compass { position: relative; width: 270px; height: 21px; overflow: hidden; border-radius: 6px; background: rgba(9, 15, 28, 0.68); mask: linear-gradient(90deg, transparent, #000 22% 78%, transparent); }
+#compass::before { content: ''; position: absolute; z-index: 1; left: calc(50% - 4px); border: 4px solid transparent; border-top-color: var(--accent); border-bottom: 0; }
+#compass div { position: absolute; left: 50%; top: 4px; display: flex; will-change: transform; font: 600 9.5px/16px system-ui, sans-serif; color: rgba(255, 255, 255, 0.7); }
+#compass div > * { flex: 0 0 30px; text-align: center; }
+#compass b { color: #fff; font-size: 13px; }
 
 .quick-item-btn.dash-btn.cooling {
   opacity: 0.45;
@@ -791,34 +784,35 @@ select:focus {
   z-index: 15;
   padding: 12px 24px;
   border-radius: 999px;
-  border: 2px solid #fef08a;
-  background: linear-gradient(90deg, #f59e0b, #ea580c);
-  color: #ffffff;
+  border: 0;
+  background: var(--accent);
+  color: #111827;
   font-size: 15px;
   font-weight: 900;
   letter-spacing: 0.05em;
   cursor: pointer;
-  box-shadow: 0 10px 30px rgba(234, 88, 12, 0.55);
 }
 
 .weapon-name {
   font-size: 9px;
-  color: var(--accent);
+  color: var(--muted);
   font-weight: 800;
 }
 
 .ammo-count {
   font-size: 15px;
   font-weight: 900;
+  line-height: 1.1;
 }
+.ammo-count small { font-size: 0.72em; color: var(--muted); }
 
 .quick-item-btn {
   pointer-events: auto;
   width: 44px;
   height: 44px;
   border-radius: 10px;
-  border: 1px solid var(--ok);
-  background: rgba(20, 83, 45, 0.85);
+  border: 1px solid var(--border);
+  background: rgba(2, 6, 23, 0.72);
   color: #fff;
   cursor: pointer;
   display: flex;
@@ -838,8 +832,8 @@ select:focus {
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: rgba(88, 28, 135, 0.65);
-  border: 1px solid #c084fc;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 4px 8px;
   font-size: 11px;
@@ -847,7 +841,7 @@ select:focus {
 
 .bag-badge small {
   font-size: 8px;
-  color: #e9d5ff;
+  color: var(--muted);
 }
 
 /* Aviso de orientación horizontal obligatoria en celular */
@@ -1083,7 +1077,9 @@ select:focus {
   .stat-bar span { font-size: 8.5px; }
   .loadout-column { justify-content: center; gap: 4px; }
   .weapon-card { flex: 1; min-width: 0; padding: 2px 4px; }
-  .weapon-name { font-size: 7.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .weapon-card:has(img) .weapon-name { display: none; }
+  .weapon-card img { width: 66px; height: 18px; }
+  #compass { width: 168px; height: 19px; }
   .ammo-count { font-size: 12px; white-space: nowrap; }
   .quick-item-btn { flex: none; width: 40px; height: 32px; flex-direction: row; gap: 3px; }
   #btn-use-dash { display: none; } /* en celular ya está el botón táctil del impulso */
@@ -1116,8 +1112,9 @@ select:focus {
 .dropping .mission-box { display: none; }
 
 /* ==================== PC ==================== */
-.lock-hint { position: absolute; left: 50%; top: 27%; transform: translateX(-50%); padding: 8px 16px; border-radius: 10px; background: rgba(2, 6, 23, 0.85); border: 1px solid var(--accent-2); font-size: 14px; font-weight: 800; }
-body:has(.practice) .hud-toast { margin-top: 96px; }
+.lock-hint { position: absolute; left: 50%; top: 27%; transform: translateX(-50%); padding: 8px 16px; border-radius: 10px; background: rgba(2, 6, 23, 0.85); border: 1px solid var(--border); font-size: 14px; font-weight: 800; }
+body:has(.practice) .hud-toast { margin-top: 100px; }
+body:has(.practice) .zone-pill { display: none; }
 body:has(.practice) .drone-top-bar { top: 150px; }
 .is-down .lock-hint { display: none; }
 :is(.quick-item-btn, .weapon-card)[data-key] { position: relative; }
@@ -1130,6 +1127,4 @@ body.touch .weapon-card[data-key]::after { display: none; }
 @media (pointer: fine) and (min-height: 760px) and (min-width: 1300px) {
   :is(.hud-top-left, .hud-top-right, .hud-top-center, .hud-bottom-center, .action-prompt, .pc-controls-hint, .drone-top-bar, .team-panel, .practice, #bomb-tray, #kill-banner, .lock-hint) { zoom: 1.4; }
   .team-mark { font-size: 16px; }
-  /* La barra de abajo crecida llega hasta la esquina: la ayuda va encima */
-  .pc-controls-hint { bottom: 82px; }
 }

@@ -1,4 +1,4 @@
-.practice { position: fixed; z-index: 30; top: 46px; left: 50%; transform: translateX(-50%); width: min(400px, 48vw); padding: 8px 12px 10px; border-radius: 12px; background: rgba(8, 14, 26, 0.92); border: 2px solid #f6c21c; color: #fff; text-align: center; pointer-events: none; }
+.practice { position: fixed; z-index: 30; top: 40px; left: 50%; transform: translateX(-50%); width: min(400px, 48vw); padding: 6px 12px 9px; border-radius: 12px; background: rgba(8, 14, 26, 0.92); border: 1px solid rgba(255, 255, 255, 0.3); color: #fff; text-align: center; pointer-events: none; }
 .practice::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: calc(var(--p, 0) * 100%); background: #f6c21c; border-radius: 0 0 0 10px; }
 .practice p { margin: 0 0 6px; font-size: 14px; font-weight: 800; line-height: 1.25; }
 .practice button { min-height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.4); background: #1e293b; color: #fff; font-size: 12px; font-weight: 700; pointer-events: auto; }

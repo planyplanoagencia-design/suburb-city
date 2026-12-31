@@ -19,7 +19,7 @@ type Tab = 'all' | 'create' | 'join';
 
 const PUBLIC_ROOM = 'BARRIO-20';
 const CODE_LENGTH = 4;
-const SIDES: ReadonlyArray<[OutfitId, string]> = [['militar', '🪖 MILITARES'], ['malandro', '🧢 MALANDROS']];
+const SIDES: ReadonlyArray<[OutfitId, string]> = [['militar', 'MILITARES'], ['malandro', 'MALANDROS']];
 const ERRORS: Record<Extract<RoomReply, { type: 'room_error' }>['reason'], string> = {
   missing: 'No existe una sala con ese código. Revísalo.',
   full: 'La sala está llena: entran 8 jugadores.',
@@ -57,8 +57,8 @@ export class RoomPanel {
   ) {
     root.innerHTML = `
       <div class="room-tabs">
-        <button type="button" data-room="create">👥 Crear sala</button>
-        <button type="button" data-room="join">🔢 Tengo código</button>
+        <button type="button" data-room="create">Crear sala</button>
+        <button type="button" data-room="join">Tengo código</button>
       </div>
       <p class="room-hint">Para jugar con tus amigos, o contra ellos</p>
       <div class="room-layer">

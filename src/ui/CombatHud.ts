@@ -1,5 +1,6 @@
 import './combat.css';
 import { ARMOR, THROWABLE_ORDER, THROWABLES } from '../config/constants';
+import { icon } from './HudUI';
 import type { PlayerInventory, PlayerVitals, ThrowableType, WeaponDef } from '../types/game';
 
 /** Marcas de la retícula: cada una equivale a más caída o más distancia lateral */
@@ -51,7 +52,7 @@ export class CombatHud {
         <div class="scope-bolt"><i></i></div>
       </div>
       ${'<div class="dmg-dir"></div>'.repeat(4)}
-      <div id="nade-warn" class="hidden"><span><em>💣</em></span></div>
+      <div id="nade-warn" class="hidden"><span><em>${icon('bomb')}</em></span></div>
       <div id="reload-ring" class="hidden"></div><div id="reload-text" class="hidden">RECARGANDO</div>
       <div id="kill-banner" class="hidden"></div>
       <div id="flash-veil"></div>`;
@@ -230,14 +231,14 @@ export class CombatHud {
   /** Lo que solo hace falta refrescar unas 15 veces por segundo */
   public updatePanel(vitals: PlayerVitals, inv: PlayerInventory): void {
     const lv = vitals.armorLevel;
-    const text = `${lv > 0 ? `CHALECO ${ARMOR[lv].max === vitals.maxShield ? `Nv.${lv}` : ''} ` : 'SIN CHALECO '}${lv > 0 ? Math.round(vitals.shield) : ''}${vitals.helmetLevel ? ` 🪖${vitals.helmetLevel}` : ''}`;
+    const text = `${lv > 0 ? `CHALECO ${ARMOR[lv].max === vitals.maxShield ? `Nv.${lv}` : ''} ` : 'SIN CHALECO '}${lv > 0 ? Math.round(vitals.shield) : ''}${vitals.helmetLevel ? ` • CASCO ${vitals.helmetLevel}` : ''}`;
     this.shieldText.textContent = text;
     this.once('lv', String(lv), () => (this.shieldBar.dataset.lv = String(lv)));
     if (this.trayTimer <= 0) return;
     for (const b of Array.from(this.tray.children) as HTMLButtonElement[]) {
       const k = b.dataset.k as ThrowableType;
       const n = inv.throwables[k];
-      this.once(`t:${k}`, `${n}`, () => (b.innerHTML = `<b>${THROWABLES[k].icon} ${n}</b>${THROWABLES[k].name.replace(/^Bomba de (.)/, (_, c) => c.toUpperCase()).replace(/ de .*/, '')}`));
+      this.once(`t:${k}`, `${n}`, () => (b.innerHTML = `<b>${icon(THROWABLES[k].icon)} ${n}</b>${THROWABLES[k].name.replace(/^Bomba de (.)/, (_, c) => c.toUpperCase()).replace(/ de .*/, '')}`));
       b.classList.toggle('on', inv.activeThrowable === k);
       b.classList.toggle('empty', n === 0);
     }

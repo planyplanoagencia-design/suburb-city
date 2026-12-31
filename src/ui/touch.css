@@ -46,7 +46,6 @@
 
 .tbtn {
   --d: 48;
-  --c: 255, 255, 255;
   position: absolute;
   z-index: 10;
   right: calc((var(--x) - var(--d) / 2) * var(--k) * 1px);
@@ -57,9 +56,9 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  border: 2px solid rgba(var(--c), 0.75);
-  background: rgba(10, 16, 28, 0.55);
-  color: rgb(var(--c));
+  border: 1.5px solid rgba(255, 255, 255, var(--o, 0.36));
+  background: rgba(10, 16, 28, 0.6);
+  color: #fff;
   font-size: calc(var(--d) * var(--k) * 0.42px);
   line-height: 1;
   opacity: var(--op);
@@ -71,7 +70,7 @@
   height: 56%;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.2;
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
@@ -86,7 +85,7 @@
   padding: 2px 4px;
   border-radius: 9px;
   background: #0b1320;
-  border: 1.5px solid currentColor;
+  border: 1px solid rgba(255, 255, 255, 0.4);
   color: #fff;
   font: 800 10.5px/1.1 system-ui, sans-serif;
   text-align: center;
@@ -96,30 +95,33 @@
 .tbtn.urgent { background: rgba(22, 163, 74, 0.85); color: #fff; opacity: 1; }
 .tbtn.active { background: rgba(245, 158, 11, 0.85); color: #111827; }
 /* El brillo rodea el dedo: se ve aunque el pulgar tape el botón */
-.tbtn.press { opacity: 1; background: rgba(var(--c), 0.35); box-shadow: 0 0 0 7px rgba(var(--c), 0.3), 0 0 22px rgba(var(--c), 0.75); }
+.tbtn.press { opacity: 1; background: rgba(255, 255, 255, 0.35); box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.22); }
 
-#tbtn-fire { --x: 84; --y: 90; --d: 80; --c: 255, 186, 120; background: rgba(194, 65, 12, 0.72); }
-#tbtn-aim { --x: 58; --y: 166; --d: 54; --c: 254, 240, 138; }
+#tbtn-fire { --x: 84; --y: 90; --d: 80; --o: 0.75; }
+#tbtn-aim { --x: 58; --y: 166; --d: 54; }
 #tbtn-jump { --x: 150; --y: 132; --d: 54; }
 #tbtn-crouch { --x: 158; --y: 72; --d: 50; }
 #tbtn-reload { --x: 126; --y: 26; --d: 44; }
-#tbtn-heal { --x: 176; --y: 26; --d: 46; --c: 134, 239, 172; }
+#tbtn-heal { --x: 176; --y: 26; --d: 46; }
 #tbtn-swap { --x: 56; --y: 26; --d: 46; }
-#tbtn-dash { --x: 114; --y: 185; --d: 46; --c: 125, 211, 252; }
-#tbtn-gloo { --x: 210; --y: 150; --d: 48; --c: 195, 205, 212; }
-#tbtn-throw { --x: 216; --y: 94; --d: 50; --c: 249, 168, 212; }
-#tbtn-bomb-pick { --x: 262; --y: 130; --d: 36; --c: 249, 168, 212; }
+#tbtn-dash { --x: 114; --y: 185; --d: 46; }
+#tbtn-gloo { --x: 210; --y: 150; --d: 48; }
+#tbtn-throw { --x: 216; --y: 94; --d: 50; }
+#tbtn-bomb-pick { --x: 262; --y: 130; --d: 36; }
+
+/* Un solo estilo para todos: el disparo destaca por tamaño y relleno, no por color */
+:is(#tbtn-fire, #tbtn-fire-left) svg { fill: currentColor; stroke-width: 1; transform: rotate(-45deg); }
 
 /* Mano izquierda: segundo disparo y asomarse, que solo sale al apuntar */
 #tbtn-fire-left, #tbtn-lean-l, #tbtn-lean-r { right: auto; left: calc((var(--x) - var(--d) / 2) * var(--k) * 1px); }
-#tbtn-fire-left { --x: 40; --y: 212; --d: 54; --c: 255, 186, 120; background: rgba(194, 65, 12, 0.55); }
+#tbtn-fire-left { --x: 40; --y: 212; --d: 54; }
 #tbtn-lean-l { --x: 98; --y: 218; --d: 44; }
 #tbtn-lean-r { --x: 150; --y: 218; --d: 44; }
 #tbtn-lean-r svg { transform: scaleX(-1); }
 .touch-controls:not(.aiming):not(.editing) :is(#tbtn-lean-l, #tbtn-lean-r) { display: none; }
 
 /* Solo se ve lo que sirve en cada momento */
-#tbtn-seat { --x: 104; --y: 84; --d: 66; --c: 134, 239, 172; align-content: center; }
+#tbtn-seat { --x: 104; --y: 84; --d: 66; align-content: center; }
 #tbtn-seat svg { width: 24px; height: 24px; }
 #tbtn-seat small { font: 800 9px/1.2 system-ui, sans-serif; pointer-events: none; }
 [data-ctx='ride'] #tbtn-bomb-pick { --y: 130; }

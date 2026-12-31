@@ -26,9 +26,24 @@ const MAX_PARTICLES = 180;
 const PAINT_PALETTE: readonly number[] = [0xec4899, 0xfacc15, 0x22c55e, 0xa855f7, 0xf97316, 0x38bdf8];
 const FIRE_PALETTE: readonly number[] = [0xffd34d, 0xff9a1f, 0xff6a1f, 0x57534e, 0x292524];
 const WATER_PALETTE: readonly number[] = [0x38bdf8, 0x0ea5e9, 0x7dd3fc, 0xe0f2fe];
-const PLAYER_SPARK_PALETTE: readonly number[] = [0xfacc15, 0x38bdf8, 0xf472b6, 0x4ade80];
+const PLAYER_SPARK_PALETTE: readonly number[] = [0xfff7d6, 0xffc24d];
 const GLOO_SPARK_PALETTE: readonly number[] = [0xfff7d6, 0xffc24d, 0xcbd5e1];
 const WORLD_SPARK_PALETTE: readonly number[] = [0xe2e8f0, 0x94a3b8, 0xfbbf24];
+/** Polvo de la calle para saltos, impulsos y golpes */
+const DUST_PALETTE: readonly number[] = [0xd8c4a0, 0xb8a383, 0xe5e0d6];
+
+/** Cuántas, altura, velocidad (+azar), subida (+azar), vida (+azar), tamaño (+azar), gravedad y colores */
+type Spray = readonly [number, number, number, number, number, number, number, number, number, number, number, readonly number[]];
+const SPRAYS: Record<ThrowableKind | 'double_jump' | 'dash' | 'slam', Spray> = {
+  granada: [46, 0.25, 4, 12, 2.5, 9, 0.4, 0.5, 1.4, 2, 17, FIRE_PALETTE],
+  cegadora: [22, 0.25, 4, 9, 2.5, 9, 0.4, 0.5, 0.9, 0, 6, [0xffffff, 0x93c5fd]],
+  globo: [24, 0.15, 2.5, 6.5, 2.6, 5.2, 0.35, 0.28, 1.3, 0.8, 16, WATER_PALETTE],
+  pintura: [28, 0.2, 3.2, 8.2, 3.4, 6.2, 0.42, 0.34, 1.55, 0.95, 15, PAINT_PALETTE],
+  humo: [16, 0.25, 1.2, 3, 1.2, 2.2, 0.55, 0.35, 2.2, 1.4, -0.6, [0xe2e8f0, 0xcbd5e1]],
+  double_jump: [14, 0.12, 3.2, 2.2, -0.6, 1.1, 0.26, 0.14, 1.25, 0, 3.5, DUST_PALETTE],
+  dash: [16, 0.85, 2, 4.2, 0.6, 2, 0.22, 0.16, 1.2, 0, 4, DUST_PALETTE],
+  slam: [28, 0.2, 5.5, 4.8, 2.2, 3.8, 0.38, 0.24, 1.6, 0, 14, DUST_PALETTE],
+};
 
 /**
  * Sistema de partículas en 1 solo Draw Call (`InstancedMesh`, máx. 180 partículas).
@@ -184,128 +199,25 @@ export class ImpactFX {
     this.emit(x + Math.cos(a) * 0.35, y, z + Math.sin(a) * 0.35, Math.cos(a), 0.9, Math.sin(a), 0.7, 1.6, 0, Math.random() < 0.5 ? 0x5f8c33 : 0x26331a);
   }
 
-  public burst(pos: THREE.Vector3, kind: ThrowableKind): void {
-    if (kind === 'granada' || kind === 'cegadora') {
-      const fire = kind === 'granada';
-      const n = fire ? 46 : 22;
-      for (let i = 0; i < n; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 4 + Math.random() * (fire ? 12 : 9);
-        this.emit(
-          pos.x, pos.y + 0.25, pos.z,
-          Math.cos(ang) * spd, 2.5 + Math.random() * 9, Math.sin(ang) * spd,
-          0.4 + Math.random() * 0.5, fire ? 1.4 + Math.random() * 2 : 0.9, fire ? 17 : 6,
-          fire ? FIRE_PALETTE[i % FIRE_PALETTE.length] : i % 2 ? 0xffffff : 0x93c5fd,
-        );
-      }
-    } else if (kind === 'globo') {
-      for (let i = 0; i < 24; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 2.5 + Math.random() * 6.5;
-        this.emit(
-          pos.x,
-          pos.y + 0.15,
-          pos.z,
-          Math.cos(ang) * spd,
-          2.6 + Math.random() * 5.2,
-          Math.sin(ang) * spd,
-          0.35 + Math.random() * 0.28,
-          1.3 + Math.random() * 0.8,
-          16,
-          WATER_PALETTE[i % WATER_PALETTE.length],
-        );
-      }
-    } else if (kind === 'pintura') {
-      for (let i = 0; i < 28; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 3.2 + Math.random() * 8.2;
-        this.emit(
-          pos.x,
-          pos.y + 0.2,
-          pos.z,
-          Math.cos(ang) * spd,
-          3.4 + Math.random() * 6.2,
-          Math.sin(ang) * spd,
-          0.42 + Math.random() * 0.34,
-          1.55 + Math.random() * 0.95,
-          15,
-          PAINT_PALETTE[i % PAINT_PALETTE.length],
-        );
-      }
-    } else {
-      for (let i = 0; i < 16; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 1.2 + Math.random() * 3.0;
-        this.emit(
-          pos.x,
-          pos.y + 0.25,
-          pos.z,
-          Math.cos(ang) * spd,
-          1.2 + Math.random() * 2.2,
-          Math.sin(ang) * spd,
-          0.55 + Math.random() * 0.35,
-          2.2 + Math.random() * 1.4,
-          -0.6,
-          i % 2 === 0 ? 0xe2e8f0 : 0xcbd5e1,
-        );
-      }
+  /** Reparte partículas en círculo según una fila de SPRAYS */
+  private spray(pos: THREE.Vector3, [n, up, spd, spdR, vy, vyR, life, lifeR, size, sizeR, gravity, colors]: Spray): void {
+    for (let i = 0; i < n; i++) {
+      const ang = ((i + Math.random()) / n) * Math.PI * 2;
+      const v = spd + Math.random() * spdR;
+      this.emit(
+        pos.x, pos.y + up, pos.z,
+        Math.cos(ang) * v, vy + Math.random() * vyR, Math.sin(ang) * v,
+        life + Math.random() * lifeR, size + Math.random() * sizeR, gravity, colors[i % colors.length],
+      );
     }
   }
 
+  public burst(pos: THREE.Vector3, kind: ThrowableKind): void {
+    this.spray(pos, SPRAYS[kind]);
+  }
+
   public powerBurst(pos: THREE.Vector3, kind: 'double_jump' | 'dash' | 'slam'): void {
-    if (kind === 'double_jump') {
-      for (let i = 0; i < 14; i++) {
-        const ang = (i / 14) * Math.PI * 2;
-        const spd = 3.2 + Math.random() * 2.2;
-        this.emit(
-          pos.x,
-          pos.y + 0.12,
-          pos.z,
-          Math.cos(ang) * spd,
-          -0.6 + Math.random() * 1.1,
-          Math.sin(ang) * spd,
-          0.26 + Math.random() * 0.14,
-          1.25,
-          3.5,
-          i % 2 === 0 ? 0x38bdf8 : 0xe0f2fe,
-        );
-      }
-    } else if (kind === 'dash') {
-      for (let i = 0; i < 16; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = 2.0 + Math.random() * 4.2;
-        this.emit(
-          pos.x,
-          pos.y + 0.85,
-          pos.z,
-          Math.cos(ang) * spd,
-          0.6 + Math.random() * 2.0,
-          Math.sin(ang) * spd,
-          0.22 + Math.random() * 0.16,
-          1.2,
-          4.0,
-          i % 2 === 0 ? 0x22d3ee : 0xfacc15,
-        );
-      }
-    } else {
-      // Golpe Aéreo (Ground Slam): onda expansiva radial épica
-      for (let i = 0; i < 28; i++) {
-        const ang = (i / 28) * Math.PI * 2;
-        const spd = 5.5 + Math.random() * 4.8;
-        this.emit(
-          pos.x,
-          pos.y + 0.2,
-          pos.z,
-          Math.cos(ang) * spd,
-          2.2 + Math.random() * 3.8,
-          Math.sin(ang) * spd,
-          0.38 + Math.random() * 0.24,
-          1.6,
-          14,
-          i % 3 === 0 ? 0xfacc15 : i % 3 === 1 ? 0xec4899 : 0x38bdf8,
-        );
-      }
-    }
+    this.spray(pos, SPRAYS[kind]);
   }
 
   public update(dt: number): void {

@@ -143,7 +143,7 @@
 #bomb-tray {
   position: fixed;
   left: 50%;
-  bottom: 72px;
+  bottom: 88px;
   transform: translateX(-50%);
   z-index: 14;
   display: flex;
@@ -160,7 +160,7 @@
   height: 50px;
   padding: 0;
   border-radius: 9px;
-  border: 2px solid rgba(255, 255, 255, 0.18);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
   background: rgba(30, 41, 59, 0.9);
   color: #fff;
   font-size: 9px;
@@ -168,12 +168,9 @@
   cursor: pointer;
 }
 #bomb-tray button b { display: block; font-size: 17px; line-height: 1.25; }
-#bomb-tray button.on { border-color: #fbbf24; background: rgba(146, 64, 14, 0.9); }
+#bomb-tray button.on { border-color: var(--accent); }
 #bomb-tray button.empty { opacity: 0.38; }
 
-/* La barra del chaleco toma el color de su nivel */
-.shield-bar[data-lv='2'] .bar-fill { background: linear-gradient(90deg, #7e22ce, #c084fc); }
-.shield-bar[data-lv='3'] .bar-fill { background: linear-gradient(90deg, #b45309, #facc15); }
 
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
   #kill-banner { top: calc(50% - 98px); }

@@ -78,7 +78,6 @@ const SIGNS: SignDef[] = [
   { text: 'TIENDA DEL CALLEJON', bg: '#23262b', fg: '#e6e04a' },
   { text: 'PELUQUERIA', bg: '#0f7f9c', fg: '#ffffff' },
   { text: 'CARAMELOS Y COLAS', bg: '#3f9a3a', fg: '#fff7c2' },
-  { text: 'BIENVENIDOS AL BARRIO', bg: '#2f8fd0', fg: '#ffffff' },
 ];
 
 const PASTEL = ['#e9dcc0', '#dcb7c9', '#9fd0b4', '#e8c65f', '#e2946f', '#8fb9d8', '#cfcabd', '#5fb7ad', '#d98fa6', 'block', 'block', 'block'];
@@ -742,21 +741,41 @@ export function buildSuburbMap(): MapBuildResult {
   ]) colliders.push({ minX: x0, maxX: x1, minY: 0, maxY: 4, minZ: z0, maxZ: z1, tag: 'water' });
 
   // ===== 4. Piezas sueltas =====
-  const crate = (x: number, z: number, w: number, h: number, d: number, color: string, mat: THREE.Material = kit.plain) => {
+  const loose = (x: number, z: number, w: number, h: number, d: number, tag: string) => {
     kit.at(0, 0, 0);
-    b.box(mat, color, x, h / 2, z, w, h, d, { tile: 2.6, ao: 0.75, shadow: true });
-    colliders.push({ minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: h, minZ: z - d / 2, maxZ: z + d / 2, tag: 'cover' });
+    colliders.push({ minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: h, minZ: z - d / 2, maxZ: z + d / 2, tag });
   };
-
-  // Remolque celeste y blanco parqueado en Chambers, junto a la esquina de la zona A
-  kit.at(-9, Z_CH + 3.1, 0);
-  for (let i = 0; i < 5; i++) b.box(kit.plain, i % 2 ? '#eef2f4' : '#2f86d6', 0, 1.32 + i * 0.5, 0, 8.6, 0.5, 2.3, { shadow: i === 4 });
-  b.box(kit.plain, '#4f565b', 0, 3.86, 0, 8.9, 0.12, 2.6);
-  b.box(kit.plain, '#20242a', 0, 0.98, 0, 8.6, 0.2, 1.7);
-  for (let i = 0; i < 5; i++) b.decal(kit.atlas, FACADE.star, -3 + i * 1.5, 2.32, -1.17, 0.42, 0.42, Math.PI);
-  kit.sign('BIENVENIDOS AL BARRIO', 0, 2.82, -1.18, 4.2, 0.46, Math.PI);
-  for (const wx of [-3.4, -2.4, 3]) for (const wz of [-0.9, 0.9]) b.geo(kit.plain, '#1b1c1e', WHEEL, wx, 0.48, wz, { rx: Math.PI / 2 });
-  kit.solid(-4.3, 4.3, -1.15, 1.15, 3.9, 'vehicle');
+  /** Barricada de sacos de arena, trabados como ladrillos: ocupa justo la caja que frena */
+  const sandbags = (x: number, z: number, w: number, d: number, h: number) => {
+    loose(x, z, w, h, d, 'sacos');
+    const alongX = w > d;
+    const [len, deep] = alongX ? [w, d] : [d, w];
+    b.floor(kit.plain, '#4a463d', x, 0.078, z, w + 0.3, d + 0.3);
+    const rows = Math.round(h / 0.26);
+    const n = Math.round(len / 0.62);
+    const L = len / n;
+    for (let k = 0; k < rows; k++) {
+      const odd = k % 2;
+      for (let i = 0; i < n + odd; i++) {
+        // Las hileras impares llevan medio saco en cada punta
+        const half = odd && (i === 0 || i === n);
+        const t = odd ? (i === 0 ? L / 4 : i === n ? len - L / 4 : i * L) : (i + 0.5) * L;
+        const o = t - len / 2;
+        const g = half ? SACK_HALF : SACK;
+        const depth = deep * (1 - k * 0.05) + ((i * 7 + k * 3) % 5) * 0.012 - 0.03;
+        b.geo(kit.dirt, SACKS[(i * 5 + k * 3 + Math.round(x)) & 3], g(L, depth, h / rows), x + (alongX ? o : 0), (k + 0.5) * (h / rows), z + (alongX ? 0 : o), {
+          ry: (alongX ? 0 : E) + (((i * 3 + k) % 3) - 1) * 0.04,
+        });
+      }
+    }
+  };
+  /** Jaba de madera: tablas claras con las rendijas a la vista */
+  const crate = (x: number, z: number, w: number, h: number, d: number, color: string) => {
+    loose(x, z, w, h, d, 'cover');
+    b.box(kit.plain, '#4b3621', x, h / 2, z, w - 0.06, h - 0.04, d - 0.06, { ao: 0.7, shadow: true });
+    for (let k = 0; k < 4; k++) b.box(kit.plain, color, x, (h * (k + 0.5)) / 4, z, w, h / 4 - 0.06, d, { ao: k ? 1 : 0.75 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(kit.plain, '#8a5f33', x + sx * (w / 2 - 0.05), h / 2, z + sz * (d / 2 - 0.05), 0.14, h, 0.14, { ao: 0.75 });
+  };
 
   // Quiosco enrejado en la esquina de la casa naranja
   kit.at(-37.9, -34.9, 0);
@@ -785,9 +804,9 @@ export function buildSuburbMap(): MapBuildResult {
     kit.solid(-0.9, 0.9, -L / 2, L / 2, top, 'vehicle');
   };
   car(6, Z_CH + 3.1, E, '#c5262c');
-  car(11.5, Z_CH + 3.1, E, '#7c1f2b');
-  car(20, Z_CH + 3.1, -E, '#8d2230');
-  car(54, Z_CH - 3.1, E, '#c23a35');
+  car(11.5, Z_CH + 3.1, E, '#d5d8da', 'suv');
+  car(20, Z_CH + 3.1, -E, '#3f6f96');
+  car(54, Z_CH - 3.1, E, '#5d6a58', 'van');
   car(X20 - 3.1, -21, 0, '#2f343a', 'suv');
   car(X20 + 3.1, 2, Math.PI, '#7a1f2a');
   car(X20 + 3.1, -12.5, Math.PI, '#eceae4', 'van');
@@ -841,11 +860,12 @@ export function buildSuburbMap(): MapBuildResult {
   // Los de la cuadra están donde se ven copas en el satélite
   for (const [x, z, s] of [
     [-24.9, -16.5, 1.35], [-10.9, -16.6, 1.1], [0, -16.4, 0.95], [-11.2, 1, 1.15], [8, 12.4, 1.3], [11, 16.4, 1.15], [3.6, 15.6, 1.05],
-    [-39.5, -26, 0.9], [-26, -57, 1], [-46, -43.5, 0.95], [-10, 41, 1.15], [-53, -10, 1.9], [49, -2, 1.8], [60.8, 22, 1.8], [70, -2, 1.8], [9, 62, 1.9], [3, -59, 1.9], [-62, 60, 1.8],
+    [-39.5, -25.5, 0.9], [-26, -57, 1], [-46, -43.5, 0.95], [-10, 41, 1.15],
+    [46, 41.2, 1.1], [-46, 30.8, 1.1], [24.8, -49.5, 1.1], // en la vereda
   ]) tree(x, z, s);
   // Esquina de la zona A: arbusto podado en cúpula tras la cerca y techo a cuatro aguas
-  kit.at(-21.6, -28.2, 0);
-  b.geo(kit.leaves, '#2d5a33', CROWN, 0, 1.5, 0, { ry: 0.4 });
+  kit.at(-21.6, -27.9, 0);
+  b.geo(kit.leaves, '#2d5a33', CROWN_S, 0, 1.3, 0, { ry: 0.4 });
   kit.at(-IN + 4.8, -IZ + 4.6, 0);
   b.geo(kit.plain, '#b9bdb8', HIP, 0, 10.6, 0, { ry: Math.PI / 4 });
   // Flores en el callejón y monte junto a la casa ocre
@@ -863,19 +883,17 @@ export function buildSuburbMap(): MapBuildResult {
     for (let i = 0; i < 7; i++) b.box(kit.plain, pick(['#e8e8e8', '#d8558f', '#2f86d6', '#f2c230', '#3f9a3a', '#c5262c']), -len / 2 + 0.6 + i * (len - 1.2) / 6, 1.68, 0, 0.5, 0.7, 0.03);
   }
 
-  // Coberturas: muros de bloque, tanques y tablas, como en cualquier obra del barrio
-  for (const [x, z, w, d] of [[-3, -1, 0.3, 3], [10.6, -1.6, 3.6, 0.3], [-11, 13.5, 3, 0.3], [0.8, 11, 0.3, 3], [-22, -57.5, 4, 0.3], [-52, -40, 0.3, 3]]) {
-    crate(x, z, w, 1.25, d, '#ffffff', kit.block);
-  }
+  // Coberturas: barricadas de sacos de arena en las calles, los patios y la orilla
+  for (const [x, z, w, d] of [
+    [X20 + 0.6, -24, 2.2, 0.7], [X20 - 1, 22, 2.2, 0.7], [X19 + 1, 20, 2.2, 0.7], [X19 - 1.4, -24, 2.2, 0.7],
+    [-4, -36.5, 2.2, 0.7], [-2, Z_ARO, 2.2, 0.7], [44, Z_ARO + 1, 2.2, 0.7],
+  ]) sandbags(x, z, w, d, 1.04);
+  sandbags(-9, Z_CH + 3.1, 4.4, 0.7, 1.3); // donde estaba el remolque: Chambers no se queda sin cobertura
+  for (const [x, z, w, d] of [[-3, -1, 0.5, 3], [10.6, -1.6, 3.6, 0.5], [-11, 13.5, 3, 0.5], [0.8, 11, 0.5, 3], [-22, -57.5, 4, 0.5], [-52, -40, 0.5, 3]]) sandbags(x, z, w, d, 1.3);
   for (const [x, z, w, h, d, c] of [
-    [15, -40.9, 1.2, 1.1, 1.1, '#b9763d'], [24.8, -6, 1.1, 1.1, 1.1, '#b9763d'], [-24.8, 20, 1.1, 1.1, 1.1, '#8b6a45'], [35.2, 16, 1.1, 1.1, 1.1, '#8b6a45'],
-    [X20 + 0.6, -24, 2.2, 1, 0.7, '#c9c4b8'], [X20 - 1, 22, 2.2, 1, 0.7, '#c9c4b8'], [X19 + 1, 20, 2.2, 1, 0.7, '#c9c4b8'], [X19 - 1.4, -24, 2.2, 1, 0.7, '#c9c4b8'],
-    [-4, -36.5, 2.2, 1, 0.7, '#c9c4b8'], [-2, Z_ARO, 2.2, 1, 0.7, '#c9c4b8'], [44, Z_ARO + 1, 2.2, 1, 0.7, '#c9c4b8'],
-    [4.5, -0.4, 1.4, 1.15, 1.4, '#b9763d'], [-31, -57, 1.4, 1, 1.4, '#8b6a45'],
-  ] as Array<[number, number, number, number, number, string]>) {
-    crate(x, z, w, h, d, c);
-    if (w === 2.2) b.box(kit.plain, '#e8762c', x, 0.72, z, w + 0.02, 0.24, d + 0.02); // valla de obra
-  }
+    [15, -40.9, 1.2, 1.1, 1.1, '#b9763d'], [24.8, -6, 1.1, 1.1, 1.1, '#b9763d'], [-24.8, 20, 1.1, 1.1, 1.1, '#a9804f'], [35.2, 16, 1.1, 1.1, 1.1, '#a9804f'],
+    [4.5, -0.4, 1.4, 1.15, 1.4, '#b9763d'], [-31, -57, 1.4, 1, 1.4, '#a9804f'],
+  ] as Array<[number, number, number, number, number, string]>) crate(x, z, w, h, d, c);
   // Monte bajo en la orilla y los patios
   kit.at(0, 0, 0);
   for (let i = 0; i < 160; i++) {
@@ -960,14 +978,6 @@ export function buildSuburbMap(): MapBuildResult {
   cableGeo.setAttribute('position', new THREE.Float32BufferAttribute(cable, 3));
   group.add(new THREE.LineSegments(cableGeo, new THREE.LineBasicMaterial({ color: '#25262a' })));
 
-  // Zapatos colgados de los cables de la 19 y Arosemena
-  kit.at(0, 0, 0);
-  for (const [dx, y] of [[-3.4, 6.2], [-1.2, 5.9], [-0.4, 6.1], [2.4, 6]]) {
-    const z = Z_ARO - S;
-    b.box(kit.plain, '#c9c9c4', X19 + dx, y + 0.35, z, 0.02, 0.8, 0.02);
-    for (const s of [0, 0.16]) b.box(kit.plain, pick(['#e8e8e8', '#2b2b2b', '#b33a3a']), X19 + dx + s, y - 0.1 - s, z, 0.12, 0.13, 0.32, { rx: 0.5 });
-  }
-
   // Letreros verdes de calle, en los postes de cada esquina
   const corner = (x: number, z: number, y: number, alongX: string, alongZ: string) => {
     kit.at(x, z, 0);
@@ -1048,6 +1058,23 @@ export function buildSuburbMap(): MapBuildResult {
   };
 }
 
+/** Saco lleno: seis lados, barriga ancha y puntas cosidas (24 triángulos) */
+const sack = (squeeze: number) => {
+  const base = new THREE.SphereGeometry(0.5, 6, 3).rotateY(Math.PI / 6).rotateZ(Math.PI / 2);
+  const p = base.attributes.position;
+  for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.45) p.setXYZ(i, Math.sign(p.getX(i)) * 0.36, p.getY(i) * 1.22, p.getZ(i) * 1.15);
+  base.computeVertexNormals();
+  const cache = new Map<string, THREE.BufferGeometry>();
+  return (l: number, d: number, h: number) => {
+    const key = `${l},${d.toFixed(2)},${h}`;
+    let g = cache.get(key);
+    if (!g) cache.set(key, (g = base.clone().scale(l * squeeze, h * 1.08, d)));
+    return g;
+  };
+};
+const SACK = sack(1.04);
+const SACK_HALF = sack(0.52);
+const SACKS = ['#efe6d2', '#e0d5bd', '#f6eedc', '#d3c7ae'];
 const ROCK = new THREE.DodecahedronGeometry(0.42, 0);
 const WEED = new THREE.IcosahedronGeometry(0.55, 0).scale(1.3, 0.45, 1);
 const ROOT = new THREE.CylinderGeometry(0.06, 0.1, 1.8, 4);

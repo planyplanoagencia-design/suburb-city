@@ -16,6 +16,7 @@ const TRACERS: Record<WeaponId, { color: number; width: number; len: number; tra
 };
 
 const ROCKET_SMOKE = [0xffd08a, 0xe5e7eb, 0xb6bcc6] as const;
+const FLAME = [0xffdf70, 0xffa526, 0xf25a18, 0x7a2c14] as const;
 const WRECK_SMOKE = [0x3a3d44, 0x55585f, 0x7b7f87] as const;
 
 /** Cada bomba en capas: destello, volutas que se abren, polvo al ras del suelo, chispas y onda */
@@ -45,7 +46,8 @@ const PAINT = [0xec4899, 0xfacc15, 0x22c55e, 0xa855f7, 0xf97316, 0x38bdf8];
 const MAX_BEAMS = 56;
 const MAX_FLASH = 6;
 const MAX_BLAST = 4;
-const MAX_PUFF = 80;
+const MAX_PUFF = 112;
+const MAX_FIRES = 4;
 const MAX_MARKS = 48;
 const BULLET_SPEED = 190;
 
@@ -164,6 +166,8 @@ export class CombatFX {
   private readonly puffMesh = new THREE.InstancedMesh(this.puffGeo, this.puffMat, MAX_PUFF);
   private readonly puffs: Puff[] = [];
   private puffCursor = 0;
+  /** Focos encendidos: solo se ven, no hacen daño */
+  private fires: Array<{ x: number; y: number; z: number; left: number; size: number; due: number }> = [];
   private readonly tint = new THREE.Color();
   private readonly sparkA = new THREE.Vector3();
   private readonly sparkB = new THREE.Vector3();
@@ -294,6 +298,28 @@ export class CombatFX {
     this.puff(p.x + (Math.random() - 0.5) * 0.8, p.y + 0.9, p.z + (Math.random() - 0.5) * 0.8, 0, 1.5, 0, 0.3, 0.95, 1.7, WRECK_SMOKE, 0);
   }
 
+  /** Deja un foco ardiendo; con más de MAX_FIRES se apaga el más viejo */
+  public burn(x: number, y: number, z: number, secs: number, size: number): void {
+    this.fires.push({ x, y, z, left: secs, size, due: 0 });
+    if (this.fires.length > MAX_FIRES) this.fires.shift();
+  }
+
+  private updateFires(dt: number, eye: THREE.Vector3): void {
+    this.fires = this.fires.filter((f) => (f.left -= dt) > 0);
+    for (const f of this.fires) {
+      if (Math.hypot(f.x - eye.x, f.z - eye.z) > 55) continue;
+      const s = f.size * Math.min(1, 0.35 + f.left / 3); // al final se va apagando
+      for (f.due += Math.min(dt, 0.1); f.due > 0.045; f.due -= 0.045) {
+        const a = Math.random() * 6.28;
+        const d = Math.random() * s * 0.55;
+        const x = f.x + Math.cos(a) * d;
+        const z = f.z + Math.sin(a) * d;
+        this.puff(x, f.y, z, 0, s * (5 - d * 4), 0, s * 0.33, s * 0.05, 0.35 + Math.random() * 0.3, FLAME, f.y);
+        if (Math.random() < 0.12) this.puff(x, f.y + s, z, 0, 2.5, 0, s * 0.2, s * 0.6, 1.5, WRECK_SMOKE, f.y);
+      }
+    }
+  }
+
   public blast(x: number, y: number, z: number, kind: ThrowableType, radius: number, floorY: number): void {
     const b = this.blasts[this.blastCursor];
     this.blastCursor = (this.blastCursor + 1) % MAX_BLAST;
@@ -343,7 +369,10 @@ export class CombatFX {
       this.sparkB.set(x + Math.cos(a) * d, y + 0.3 + Math.random() * R * 0.75, z + Math.sin(a) * d);
       this.addBeam(this.sparkA, this.sparkB, kind === 'granada' ? (i % 2 ? 0xffd34d : 0xff8a2b) : 0xe0f2fe, 0.075, 0, 0.16 + Math.random() * 0.14, true);
     }
-    if (kind === 'granada') this.mark(x, floorY + 0.03, z, 0, 1, 0, radius * 0.5, 0x23262b);
+    if (kind === 'granada') {
+      this.mark(x, floorY + 0.03, z, 0, 1, 0, radius * 0.5, 0x23262b);
+      this.burn(x, floorY, z, 6, 0.9);
+    }
     if (kind === 'pintura' || kind === 'globo') {
       for (let i = 0; i < 5; i++) {
         const a = Math.random() * 6.28;
@@ -388,6 +417,7 @@ export class CombatFX {
   }
 
   public update(dt: number, camera: THREE.Camera): void {
+    this.updateFires(dt, camera.position);
     this.updatePuffs(dt, camera);
     let dirty = false;
     for (let i = 0; i < MAX_BEAMS; i++) {
@@ -468,6 +498,7 @@ export class CombatFX {
       this.o.quaternion.copy(camera.quaternion);
       this.o.rotateZ(p.rot + t * 0.4);
       this.o.scale.setScalar(near > 0 ? half * 2 : 0);
+      if (p.ramp === FLAME) this.o.scale.y *= 1.7; // lengua de fuego
       this.o.updateMatrix();
       this.puffMesh.setMatrixAt(i, this.o.matrix);
     }
@@ -477,6 +508,7 @@ export class CombatFX {
   }
 
   public reset(): void {
+    this.fires = [];
     for (let i = 0; i < MAX_BEAMS; i++) {
       this.beams[i].life = 0;
       this.beamMesh.setMatrixAt(i, this.none);

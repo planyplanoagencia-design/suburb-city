@@ -489,6 +489,32 @@ const ITEMS: Record<ItemKind, (level: number) => void> = {
 };
 
 /** Botín listo para el suelo, con su aro de color: un solo dibujo. `level` importa en chalecos y cascos */
+/** Silueta blanca del arma de perfil, para los botones: sale del mismo modelo 3D */
+export function silhouette(id: WeaponId): string {
+  BUILD[id]();
+  const geo = finish();
+  geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox!;
+  const c = document.createElement('canvas');
+  c.width = 168;
+  c.height = 48;
+  const g = c.getContext('2d')!;
+  const k = Math.min(164 / (max.z - min.z), 44 / (max.y - min.y));
+  g.translate(84 - ((min.z + max.z) / 2) * k, 24 + ((min.y + max.y) / 2) * k);
+  g.fillStyle = g.strokeStyle = '#fff';
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    if (i % 3 === 0) g.beginPath();
+    g.lineTo(p.getZ(i) * k, -p.getY(i) * k);
+    if (i % 3 === 2) {
+      g.fill();
+      g.stroke();
+    }
+  }
+  geo.dispose();
+  return c.toDataURL();
+}
+
 export function createLootModel(what: ItemKind | WeaponId, level: number, color: string): THREE.Mesh {
   if (what in ITEMS) {
     ITEMS[what as ItemKind](level);

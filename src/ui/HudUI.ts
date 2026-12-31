@@ -1,5 +1,6 @@
 import { BotEntity } from '../engine/BotManager';
 import { THROWABLES } from '../config/constants';
+import { silhouette } from '../engine/WeaponModels';
 import { PlaytestFeedback } from './PlaytestFeedback';
 import {
   KillFeedEntry,
@@ -9,6 +10,8 @@ import {
   PlayerVitals,
   RemotePlayerState,
   SafeZoneState,
+  WeaponDef,
+  WeaponId,
 } from '../types/game';
 
 /** Los nombres llegan de otros celulares: nunca se insertan como HTML. */
@@ -22,6 +25,19 @@ const setHtml = (el: HTMLElement, html: string): void => {
   htmlCache.set(el, html);
   el.innerHTML = html;
 };
+
+export const icon = (id: string): string => `<svg class="ico"><use href="#i-${id}" /></svg>`;
+
+const pics = new Map<WeaponId, string>();
+const slotHtml = (s: { def: WeaponDef; magAmmo: number; spare?: number }, reserve: number): string => {
+  const { id, name } = s.def;
+  if (!pics.has(id)) pics.set(id, silhouette(id));
+  return `<div class="weapon-name">${name}</div><img src="${pics.get(id)}" alt="${name}"><div class="ammo-count">${s.magAmmo}<small> / ${s.spare ?? reserve}</small></div>`;
+};
+
+/** Rumbo: arriba del mapa es el norte. Sobra tira a cada lado para dar la vuelta sin saltos */
+const ROSE = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+const TICK = 30;
 
 /** Responde al primer toque aunque el otro pulgar siga en el joystick. */
 const onTap = (el: HTMLElement, fn: () => void): void => {
@@ -72,6 +88,7 @@ export class HudUI {
   private readonly dashBtnEl = document.getElementById('btn-use-dash')!;
   private readonly tbtnDashEl = document.getElementById('tbtn-dash')!;
   private readonly crosshairEl = document.getElementById('crosshair')!;
+  private readonly compassEl = document.querySelector<HTMLElement>('#compass div')!;
   private readonly bagLevelEl = document.getElementById('hud-bag-level')!;
   private readonly droneOverlayEl = document.getElementById('drone-overlay')!;
   private readonly droneAltEl = document.getElementById('drone-alt')!;
@@ -95,6 +112,12 @@ export class HudUI {
     onSelectSlot: (slot: 0 | 1 | 2) => void,
     onPlaneJump: () => void,
   ) {
+    let rose = '';
+    for (let d = -90; d <= 450; d += 15) {
+      const a = (d + 360) % 360;
+      rose += a % 45 ? `<span>${a}</span>` : `<b>${ROSE[a / 45]}</b>`;
+    }
+    this.compassEl.innerHTML = rose;
     document.getElementById('btn-exit-lobby')!.addEventListener('click', onExitToLobby);
     document.getElementById('btn-play-again')!.addEventListener('click', onPlayAgain);
     onTap(this.slot0El, () => onSelectSlot(0));
@@ -137,6 +160,12 @@ export class HudUI {
   public setCrosshairGap(gap01: number): void {
     const px = (Math.max(0, Math.min(1, gap01)) * 12).toFixed(1);
     this.crosshairEl.style.setProperty('--ch-gap', `${px}px`);
+  }
+
+  /** Gira la brújula. En el barrio real, el -Z del mapa mira 44° al este del norte (La 20 y la 19 suben al noreste) */
+  public setHeading(m: ArrayLike<number>): void {
+    const deg = ((Math.atan2(-m[8], m[10]) * 180) / Math.PI + 404) % 360;
+    this.compassEl.style.transform = `translateX(${-(((deg + 90) / 15 + 0.5) * TICK).toFixed(1)}px)`;
   }
 
   public setDashCooldown(sec: number): void {
@@ -269,15 +298,9 @@ export class HudUI {
     const s0 = inv.slots[0];
     const s1 = inv.slots[1];
     this.slot0El.classList.toggle('active', inv.activeSlot === 0);
-    setHtml(
-      this.slot0El,
-      `<div class="weapon-name">[1] ${s0.def.name}</div><div class="ammo-count">${s0.magAmmo} / ${s0.spare ?? inv.reserveAmmo}</div>`,
-    );
-
+    setHtml(this.slot0El, slotHtml(s0, inv.reserveAmmo));
     this.slot1El.classList.toggle('active', inv.activeSlot === 1);
-    setHtml(this.slot1El, s1
-      ? `<div class="weapon-name">[2] ${s1.def.name}</div><div class="ammo-count">${s1.magAmmo} / ${s1.spare ?? inv.reserveAmmo}</div>`
-      : `<div class="weapon-name">[2] VACÍO</div><div class="ammo-count">—</div>`);
+    setHtml(this.slot1El, s1 ? slotHtml(s1, inv.reserveAmmo) : '<div class="weapon-name">VACÍO</div><div class="ammo-count">—</div>');
 
     this.medkitCountEl.textContent = String(inv.medkits);
     this.medkitCountEl.parentElement!.classList.toggle('urgent', vitals.hp < 45 && inv.medkits > 0);
@@ -286,11 +309,11 @@ export class HudUI {
     this.knifeEl.classList.toggle('active', inv.activeSlot === 2);
     this.glooCountEl.textContent = String(inv.glooWalls);
     this.tbtnGlooEl.dataset.n = String(inv.glooWalls);
-    const tIcon = THROWABLES[inv.activeThrowable].icon;
+    const tIcon = icon(THROWABLES[inv.activeThrowable].icon);
     const tCount = inv.throwables[inv.activeThrowable];
-    this.throwIconEl.textContent = tIcon;
+    setHtml(this.throwIconEl, tIcon);
     this.throwCountEl.textContent = String(tCount);
-    this.tbtnThrowEl.textContent = tIcon;
+    setHtml(this.tbtnThrowEl, tIcon);
     this.tbtnThrowEl.dataset.n = String(tCount);
     this.bagLevelEl.textContent = `Nv.${inv.bagLevel}`;
 

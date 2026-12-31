@@ -13,7 +13,7 @@
   </head>
   <body>
     <svg class="icons">
-      <symbol id="i-fire" viewBox="0 0 24 24"><path d="M8 21h8v-9c0-4-2-7-4-9-2 2-4 5-4 9zM8 17h8" /></symbol>
+      <symbol id="i-fire" viewBox="0 0 24 24"><path d="M9 10c0-3 1.5-6 3-8 1.5 2 3 5 3 8zM9 13.5h6V22H9z" /></symbol>
       <symbol id="i-aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" /><path d="M12 2v7M12 15v7M2 12h7M15 12h7" /></symbol>
       <symbol id="i-jump" viewBox="0 0 24 24"><path d="M12 17V4M6 10l6-6 6 6M5 21h14" /></symbol>
       <symbol id="i-crouch" viewBox="0 0 24 24"><circle cx="14" cy="4.5" r="2.2" /><path d="M13 8l-5 5 6 2-1 6M8 13l-3 5M13 9l5 3" /></symbol>
@@ -28,6 +28,10 @@
       <symbol id="i-vest" viewBox="0 0 24 24"><path d="M7 3v4L4 9v12h16V9l-3-2V3h-3l-2 3-2-3zM8 13h8M8 17h8" /></symbol>
       <symbol id="i-helmet" viewBox="0 0 24 24"><path d="M3 15a9 9 0 0 1 18 0v2H3zM8 17v3M16 17v3M12 6v5" /></symbol>
       <symbol id="i-bomb" viewBox="0 0 24 24"><path d="M12 8a6.5 6.5 0 1 0 .1 0zM10 8V5h4v3M14 5l4-1 1 5" /></symbol>
+      <symbol id="i-flash" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 .1 0zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" /></symbol>
+      <symbol id="i-smoke" viewBox="0 0 24 24"><path d="M7 19a4.5 4.5 0 0 1 0-9 5.5 5.5 0 0 1 10.5-1A5 5 0 0 1 17 19z" /></symbol>
+      <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z" /></symbol>
+      <symbol id="i-paint" viewBox="0 0 24 24"><path d="M4 4h14v6H4zM18 7h3v6h-9v3M10 16h4v5h-4z" /></symbol>
       <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 21V10a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v11zM9 5V3h6v2M8 14h8v4H8z" /></symbol>
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 9h15l-4-4M20 15H5l4 4" /></symbol>
     </svg>
@@ -174,6 +178,7 @@
 
         <!-- Barra superior central: Zona segura y alerta -->
         <div class="hud-top-center">
+          <div id="compass"><div></div></div>
           <div id="hud-zone-banner" class="zone-pill">
             <span id="hud-zone-phase">ZONA SEGURA 1</span>
             <span id="hud-zone-timer">01:30</span>
@@ -208,7 +213,7 @@
 
         <!-- Botón grande para saltar del avión (estilo Free Fire) -->
         <button id="btn-plane-jump" class="plane-jump-btn hidden" type="button">
-          SALTAR DEL AVIÓN 🪂
+          SALTAR DEL AVIÓN
         </button>
 
         <!-- Overlay de modo Dron -->
@@ -239,29 +244,29 @@
           </div>
 
           <div class="loadout-column">
-            <button id="weapon-slot-0" class="weapon-card active" type="button">
+            <button id="weapon-slot-0" data-key="1" class="weapon-card active" type="button">
               <div class="weapon-name">[1] M4-SUBURBIO</div>
               <div class="ammo-count">30 / 90</div>
             </button>
-            <button id="weapon-slot-1" class="weapon-card" type="button">
+            <button id="weapon-slot-1" data-key="2" class="weapon-card" type="button">
               <div class="weapon-name">[2] VACÍO</div>
               <div class="ammo-count">—</div>
             </button>
-            <button id="weapon-slot-2" class="weapon-card knife" type="button" data-key="3" title="Cuchillo (3)"><svg><use href="#i-knife" /></svg></button>
-            <button id="btn-use-gloo" data-key="G" class="quick-item-btn gloo-btn" type="button" title="Muro de zinc (G)">
-              <svg><use href="#i-gloo" /></svg>
+            <button id="weapon-slot-2" class="weapon-card knife" type="button" data-key="3" title="Cuchillo (3)"><svg class="ico"><use href="#i-knife" /></svg></button>
+            <button id="btn-use-gloo" data-key="G" class="quick-item-btn" type="button" title="Muro de zinc (G)">
+              <svg class="ico"><use href="#i-gloo" /></svg>
               <span id="hud-gloo-count">2</span>
             </button>
-            <button id="btn-use-throw" data-key="T" class="quick-item-btn throw-btn" type="button" title="Elegir bomba (X) • Mantener T para lanzar">
-              <span id="hud-throw-icon" class="qi-icon">💣</span>
+            <button id="btn-use-throw" data-key="T" class="quick-item-btn" type="button" title="Elegir bomba (X) • Mantener T para lanzar">
+              <span id="hud-throw-icon" class="qi-icon"></span>
               <span id="hud-throw-count">2</span>
             </button>
             <button id="btn-use-dash" data-key="B" class="quick-item-btn dash-btn" type="button" title="Impulso Relámpago (B)">
-              <span class="qi-icon">⚡</span>
+              <svg class="ico"><use href="#i-dash" /></svg>
               <span id="hud-dash-cd">LISTO</span>
             </button>
             <button id="btn-use-medkit" data-key="H" class="quick-item-btn" type="button" title="Botiquín (H)">
-              <span class="qi-icon">+</span>
+              <svg class="ico"><use href="#i-heal" /></svg>
               <span id="hud-medkit-count">2</span>
             </button>
             <div class="bag-badge" title="Mochila">
@@ -275,7 +280,7 @@
 
         <!-- Ayuda rápida de controles en PC -->
         <div id="pc-controls-hint" class="pc-controls-hint">
-          <strong>PC:</strong> WASD • Q/E Asomar torso • 2×Espacio Doble Salto • C (aire) Golpe 💥 • B Impulso ⚡ • Shift+C Slide • G Muro • T lanzar, X cambiar 💣🔆💨 • Rueda: zoom • H Curarse • V Dron • 1/2 Armas • 3 Cuchillo
+          <strong>PC:</strong> WASD • Q/E Asomar torso • 2×Espacio Doble Salto • C (aire) Golpe • B Impulso • Shift+C Slide • G Muro • T lanzar, X cambiar • Rueda: zoom • H Curarse • V Dron • 1/2 Armas • 3 Cuchillo
         </div>
 
         <!-- Mandos táctiles: izquierda se mueve, derecha mira y dispara. Medidas en src/ui/touch.css -->
@@ -300,7 +305,7 @@
           <button id="tbtn-seat" class="tbtn" type="button" aria-label="Cambiar de puesto"><svg><use href="#i-swap" /></svg><small>PUESTO</small></button>
           <button id="tbtn-heal" class="tbtn" type="button" aria-label="Curarse"><svg><use href="#i-heal" /></svg></button>
           <button id="tbtn-swap" class="tbtn" type="button" aria-label="Cambiar de arma"><svg><use href="#i-guns" /></svg></button>
-          <button id="tbtn-throw" class="tbtn" type="button" aria-label="Lanzar bomba">💣</button>
+          <button id="tbtn-throw" class="tbtn" type="button" aria-label="Lanzar bomba"></button>
           <button id="tbtn-bomb-pick" class="tbtn" type="button" aria-label="Cambiar de bomba"><svg><use href="#i-swap" /></svg></button>
         </div>
       </div>
