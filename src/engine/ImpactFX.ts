@@ -21,16 +21,17 @@ interface Particle {
   b: number;
 }
 
-const MAX_PARTICLES = 120;
+const MAX_PARTICLES = 180;
 
 const PAINT_PALETTE: readonly number[] = [0xec4899, 0xfacc15, 0x22c55e, 0xa855f7, 0xf97316, 0x38bdf8];
+const FIRE_PALETTE: readonly number[] = [0xffd34d, 0xff9a1f, 0xff6a1f, 0x57534e, 0x292524];
 const WATER_PALETTE: readonly number[] = [0x38bdf8, 0x0ea5e9, 0x7dd3fc, 0xe0f2fe];
 const PLAYER_SPARK_PALETTE: readonly number[] = [0xfacc15, 0x38bdf8, 0xf472b6, 0x4ade80];
 const GLOO_SPARK_PALETTE: readonly number[] = [0x22d3ee, 0x67e8f9, 0xfef08a];
 const WORLD_SPARK_PALETTE: readonly number[] = [0xe2e8f0, 0x94a3b8, 0xfbbf24];
 
 /**
- * Sistema de partículas en 1 solo Draw Call (`InstancedMesh`, máx. 120 partículas).
+ * Sistema de partículas en 1 solo Draw Call (`InstancedMesh`, máx. 180 partículas).
  * Chispas coloridas aptas para niños (cero sangre), fogonazos, escudo Gloo y explosiones de globos/pintura/humo.
  */
 export class ImpactFX {
@@ -165,8 +166,33 @@ export class ImpactFX {
     }
   }
 
+  /** Vaina que salta a la derecha del arma */
+  public casing(pos: THREE.Vector3, rightX: number, rightZ: number, big: boolean): void {
+    const k = 2.2 + Math.random() * 1.2;
+    this.emit(pos.x, pos.y, pos.z, rightX * k, 2.4 + Math.random(), rightZ * k, 0.6, big ? 0.75 : 0.45, 15, 0xf2b632);
+  }
+
+  /** Estrellitas sobre la cabeza de un rival cegado */
+  public dizzy(x: number, y: number, z: number): void {
+    const a = Math.random() * 6.28;
+    this.emit(x + Math.cos(a) * 0.3, y, z + Math.sin(a) * 0.3, 0, 0.5, 0, 0.45, 0.9, 0, 0xfde047);
+  }
+
   public burst(pos: THREE.Vector3, kind: ThrowableKind): void {
-    if (kind === 'globo') {
+    if (kind === 'granada' || kind === 'cegadora') {
+      const fire = kind === 'granada';
+      const n = fire ? 46 : 22;
+      for (let i = 0; i < n; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 4 + Math.random() * (fire ? 12 : 9);
+        this.emit(
+          pos.x, pos.y + 0.25, pos.z,
+          Math.cos(ang) * spd, 2.5 + Math.random() * 9, Math.sin(ang) * spd,
+          0.4 + Math.random() * 0.5, fire ? 1.4 + Math.random() * 2 : 0.9, fire ? 17 : 6,
+          fire ? FIRE_PALETTE[i % FIRE_PALETTE.length] : i % 2 ? 0xffffff : 0x93c5fd,
+        );
+      }
+    } else if (kind === 'globo') {
       for (let i = 0; i < 24; i++) {
         const ang = Math.random() * Math.PI * 2;
         const spd = 2.5 + Math.random() * 6.5;

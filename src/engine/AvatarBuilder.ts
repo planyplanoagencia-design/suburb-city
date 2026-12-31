@@ -71,7 +71,7 @@ function getSleeveColor(jersey: JerseyId): string {
     case 'vino': return '#9f1239';
     case 'fucsia': return '#f8fafc';
     case 'lila': return '#a855f7';
-    default: return '#3f5a36';
+    default: return '#a3e635';
   }
 }
 
@@ -99,9 +99,9 @@ function getGlassesColor(glasses: CharacterAppearance['glasses']): string {
 /**
  * Atlas 512x512 en cuadrícula 4x4 (16 celdas de 128x128) para un ÚNICO MeshStandardMaterial.
  * Fila 0 (arriba, y=0):   (0,0) Camiseta | (1,0) Mangas     | (2,0) Piel        | (3,0) Ojo
- * Fila 1 (y=128):         (0,1) Pantalón | (1,1) Zapatos    | (2,1) Cabello     | (3,1) Acento/Gorra
+ * Fila 1 (y=128):         (0,1) Pantaloneta y muslo | (1,1) Zapatos    | (2,1) Cabello     | (3,1) Acento/Gorra
  * Fila 2 (y=256):         (0,2) Mochila  | (1,2) Dron/Cyan  | (2,2) Arma Metal  | (3,2) Lentes
- * Fila 3 (abajo, y=384):  (0,3) Paracaí. | (1,3) Franja Par | (2,3) Cuerdas     | (3,3) Cinturón
+ * Fila 3 (abajo, y=384):  (0,3) Paracaí. | (1,3) Franja Par | (2,3) Cuerdas     | (3,3) Pretina y media con rodilla
  */
 function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTexture {
   const face = appearance.face ?? 'sonrisa';
@@ -163,7 +163,10 @@ function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTex
   ctx.restore();
 
   // (1,0) Mangas
-  fillTile(1, 0, getSleeveColor(appearance.jersey));
+  const sleeve = getSleeveColor(appearance.jersey);
+  fillTile(1, 0, sleeve);
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.fillRect(T, 98, T, 8);
 
   // (2,0) Piel con leve sombreado suave
   fillTile(2, 0, appearance.skin);
@@ -201,13 +204,22 @@ function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTex
   }
 
   // (0,1) Pantalón / Short
+  // Pantaloneta deportiva con franja lateral; abajo asoma el muslo
   fillTile(0, 1, appearance.pants);
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
-  ctx.fillRect(0, T + 106, T, 22);
+  ctx.fillStyle = '#f8fafc';
+  for (const sx of [26, 90]) ctx.fillRect(sx, T, 9, 64);
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, T + 64, T, 32);
+  ctx.fillStyle = appearance.skin;
+  ctx.fillRect(0, T + 94, T, 34);
 
   // (1,1) Zapatos deportivos con suela blanca
   fillTile(1, 1, appearance.shoes);
-  ctx.fillStyle = '#f8fafc';
+  // Zapatilla de indoor: franjas claras y suela de goma color caramelo
+  ctx.fillStyle = appearance.shoes === '#f8fafc' ? '#1d4ed8' : '#f8fafc';
+  for (const k of [34, 74]) ctx.fillRect(T + k, T + 34, 16, 50);
+  ctx.fillRect(T, T + 88, T, 8);
+  ctx.fillStyle = '#c98b4a';
   ctx.fillRect(T, T + 96, T, 32);
 
   // (2,1) Cabello con color personalizable + sutil textura de mechones
@@ -280,7 +292,17 @@ function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTex
   // (2,3) Cuerdas claras
   fillTile(2, 3, '#e2e8f0', false);
   // (3,3) Cinturón oscuro
-  fillTile(3, 3, '#111827');
+  fillTile(3, 3, appearance.pants);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(3 * T, 3 * T + 56, 64, 14);
+  // Mitad derecha: rodilla arriba y media alta con dos franjas
+  ctx.fillStyle = appearance.skin;
+  ctx.fillRect(3 * T + 64, 3 * T, 64, 64);
+  ctx.fillStyle = sleeve;
+  ctx.fillRect(3 * T + 64, 3 * T + 62, 64, 66);
+  ctx.fillStyle = sleeve === '#f1f5f9' || sleeve === '#f8fafc' ? '#b91c1c' : '#f8fafc';
+  ctx.fillRect(3 * T + 64, 3 * T + 68, 64, 7);
+  ctx.fillRect(3 * T + 64, 3 * T + 80, 64, 7);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -288,6 +310,10 @@ function getAvatarAtlasTexture(appearance: CharacterAppearance): THREE.CanvasTex
   atlasCache.set(key, tex);
   return tex;
 }
+
+const JERSEY_NUMBER: Partial<Record<JerseyId, string>> = {
+  azulgrana: '9', rojinegro: '7', blanca: '20', marino: '5', amarillo_negro: '11', mostaza_rayas: '8', vino: '19', fucsia: '14', lila: '6', tactico: '1',
+};
 
 function drawJerseyTile(ctx: CanvasRenderingContext2D, jersey: JerseyId, s: number): void {
   if (jersey === 'celeste10') {
@@ -346,11 +372,7 @@ function drawJerseyTile(ctx: CanvasRenderingContext2D, jersey: JerseyId, s: numb
     ctx.fillStyle = '#9f1239';
     ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = '#fda4af';
-    ctx.font = 'bold 20px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('SUBURB', 64, 62);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(28, 72, 72, 4);
+    ctx.fillRect(0, 96, s, 10);
   } else if (jersey === 'fucsia') {
     ctx.fillStyle = '#ec4899';
     ctx.fillRect(0, 0, s, s);
@@ -366,15 +388,33 @@ function drawJerseyTile(ctx: CanvasRenderingContext2D, jersey: JerseyId, s: numb
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(54, 40, 20, 20);
   } else {
-    ctx.fillStyle = '#3f5a36';
+    // Arquero
+    ctx.fillStyle = '#a3e635';
     ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#1f2937';
-    ctx.fillRect(18, 22, 92, 82);
-    ctx.fillStyle = '#4b5563';
-    ctx.fillRect(26, 66, 22, 26);
-    ctx.fillRect(53, 66, 22, 26);
-    ctx.fillRect(80, 66, 22, 26);
+    ctx.fillStyle = '#14532d';
+    for (let i = 0; i < 4; i++) ctx.fillRect(0, 84 + i * 12, s, 5);
   }
+  // Uniforme de equipo: número al pecho, cuello en V y ribete a los lados
+  const num = JERSEY_NUMBER[jersey];
+  if (num) {
+    ctx.font = '900 50px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 8;
+    ctx.lineJoin = 'round';
+    const light = jersey === 'blanca';
+    ctx.strokeStyle = light ? '#f8fafc' : '#0f172a';
+    ctx.fillStyle = light ? '#b91c1c' : '#ffffff';
+    ctx.strokeText(num, 64, 84);
+    ctx.fillText(num, 64, 84);
+  }
+  ctx.fillStyle = jersey === 'blanca' ? '#b91c1c' : '#f8fafc';
+  ctx.beginPath();
+  ctx.moveTo(38, 0);
+  ctx.lineTo(64, 24);
+  ctx.lineTo(90, 0);
+  ctx.fill();
+  ctx.fillRect(0, 0, 5, s);
+  ctx.fillRect(s - 5, 0, 5, s);
   // Sombreado sutil de volumen del pecho a la cintura
   const grad = ctx.createLinearGradient(0, 0, 0, s);
   grad.addColorStop(0, 'rgba(255,255,255,0.08)');
@@ -384,12 +424,12 @@ function drawJerseyTile(ctx: CanvasRenderingContext2D, jersey: JerseyId, s: numb
 }
 
 /** Remapea los UVs de una geometría hacia la celda (col, row) del atlas 4x4 (512x512). */
-function remapUV<T extends THREE.BufferGeometry>(geo: T, col: number, row: number, pad = 0.015): T {
+function remapUV<T extends THREE.BufferGeometry>(geo: T, col: number, row: number, pad = 0.015, w = 1): T {
   const uv = geo.attributes.uv;
   if (!uv) return geo;
   const tile = 0.25;
   const u0 = col * tile + pad;
-  const u1 = (col + 1) * tile - pad;
+  const u1 = (col + w) * tile - pad;
   // En Three.js CanvasTexture flipY = true por defecto: row 0 queda en v=[0.75..1.0]
   const v1 = 1 - row * tile - pad;
   const v0 = 1 - (row + 1) * tile + pad;
@@ -506,7 +546,7 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   torso.position.set(0, 1.07, 0);
   bodyGroup.add(torso);
 
-  const belt = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.38, 0.085, 0.24), 3, 3), mat);
+  const belt = new THREE.Mesh(remapUV(new THREE.BoxGeometry(0.385, 0.09, 0.24), 3, 3, 0.015, 0.5), mat);
   belt.position.set(0, 0.74, 0);
   bodyGroup.add(belt);
 
@@ -551,8 +591,10 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   }
 
   // === PIERNAS ARTICULADAS (CapsuleGeometry capSegments=2, radialSegments=6 + kneeL/R) ===
-  const thighGeo = remapUV(new THREE.CapsuleGeometry(0.088, 0.2, 2, 6), 0, 1);
-  const shinGeo = remapUV(new THREE.CapsuleGeometry(0.072, 0.2, 2, 6), 0, 1);
+  // Pantaloneta suelta sobre el muslo, y media alta con la rodilla al aire, cada una en una sola pieza
+  const lathe = (pts: Array<[number, number]>) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 8);
+  const thighGeo = remapUV(lathe([[0.066, -0.19], [0.076, -0.1], [0.122, -0.108], [0.112, 0.06], [0.07, 0.19]]), 0, 1);
+  const shinGeo = remapUV(lathe([[0.05, -0.17], [0.07, 0.0], [0.068, 0.09], [0.072, 0.13], [0.03, 0.2]]), 3.5, 3, 0.015, 0.5);
   const shoeGeo = remapUV(new THREE.BoxGeometry(0.15, 0.1, 0.25), 1, 1);
 
   const buildLeg = (sideX: number) => {
@@ -627,7 +669,7 @@ export function buildAvatar(appearance: CharacterAppearance, showNameTag = false
   blasterGroup.position.set(0, -0.26, 0.02);
   elbowR.add(blasterGroup);
   const weaponModel = new WeaponModel('m4_suburbio');
-  weaponModel.root.scale.setScalar(0.92);
+  weaponModel.root.scale.setScalar(1.18); // algo exagerada: el arma debe reconocerse de lejos
   blasterGroup.add(weaponModel.root);
 
   // Mochila / Dron en espalda (-Z)

@@ -1,4 +1,4 @@
-import { MAP_HALF_SIZE } from '../config/constants';
+import { MAP_HALF_SIZE, PLANE_FROM, PLANE_TO } from '../config/constants';
 import { BotEntity } from '../engine/BotManager';
 import type { MinimapBase } from '../engine/SuburbMapBuilder';
 import { LootItem, MissionTarget, PoiLabel, RemotePlayerState, SafeZoneState } from '../types/game';
@@ -11,7 +11,7 @@ export class MinimapUI {
   private pois: PoiLabel[] = [];
 
   public setMapData(
-    buildings: Array<{ x: number; z: number; w: number; d: number; color: string }>,
+    buildings: Array<{ x: number; z: number; w: number; d: number; rot: number }>,
     pois: PoiLabel[],
     map: MinimapBase,
   ): void {
@@ -33,7 +33,11 @@ export class MinimapUI {
 
     for (const b of buildings) {
       c.fillStyle = '#5d6877';
-      c.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+      c.save();
+      c.translate(b.x, b.z);
+      c.rotate(-b.rot);
+      c.fillRect(-b.w / 2, -b.d / 2, b.w, b.d);
+      c.restore();
     }
     c.fillStyle = '#c3c9d1';
     for (const r of map.roads) {
@@ -43,8 +47,6 @@ export class MinimapUI {
       c.fillRect(-r.w / 2, -r.d / 2, r.w, r.d);
       c.restore();
     }
-    c.fillStyle = '#3f9a74';
-    c.fillRect(map.court.x - map.court.w / 2, map.court.z - map.court.d / 2, map.court.w, map.court.d);
   }
 
   public render(
@@ -74,8 +76,8 @@ export class MinimapUI {
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(toX(-78), toY(12));
-      ctx.lineTo(toX(74), toY(0));
+      ctx.moveTo(toX(PLANE_FROM[0]), toY(PLANE_FROM[1]));
+      ctx.lineTo(toX(PLANE_TO[0]), toY(PLANE_TO[1]));
       ctx.stroke();
       ctx.setLineDash([]);
     }

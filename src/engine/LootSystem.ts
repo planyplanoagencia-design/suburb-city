@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeStatic } from './mergeStatic';
 import { createWeaponPreview } from './WeaponModels';
-import { WEAPONS } from '../config/constants';
-import { LootItem, LootType, PlayerInventory, PlayerVitals, WeaponId } from '../types/game';
+import { ARMOR, THROWABLES, WEAPONS } from '../config/constants';
+import { LootItem, LootType, PlayerInventory, PlayerVitals, ThrowableType, WeaponId } from '../types/game';
 
 interface LootMeshRecord {
   item: LootItem;
@@ -17,6 +17,12 @@ const LOOT_COLORS: Record<LootType, string> = {
   shield: '#38bdf8',
   bag: '#a855f7',
   gloo: '#06b6d4',
+  helmet: '#a855f7',
+  bombs: '#fb923c',
+};
+
+const give = (inv: PlayerInventory, k: ThrowableType, n: number): void => {
+  inv.throwables[k] = Math.min(THROWABLES[k].max, inv.throwables[k] + n);
 };
 
 export class LootSystem {
@@ -29,17 +35,24 @@ export class LootSystem {
   public spawnAll(spawns: Array<{ x: number; y: number; z: number }>): void {
     this.clear();
 
+    // En 'shield' y 'helmet' la cantidad es el nivel
     const templates: Array<{ type: LootType; label: string; amount: number; weaponId?: WeaponId }> = [
       { type: 'weapon', label: 'AK-Chambers (Rifle)', amount: 30, weaponId: 'ak_chambers' },
-      { type: 'ammo', label: 'Caja de Munición (+36)', amount: 36 },
+      { type: 'bombs', label: 'Bombas: granada, cegadora y humo', amount: 1 },
       { type: 'gloo', label: 'Pared Gloo (+2)', amount: 2 },
-      { type: 'medkit', label: 'Botiquín del Barrio (+1)', amount: 1 },
+      { type: 'shield', label: 'Chaleco Nv.2', amount: 2 },
       { type: 'weapon', label: 'MP40-Barrio (SMG)', amount: 32, weaponId: 'mp40_barrio' },
-      { type: 'shield', label: 'Chaleco Nv.2 (+50)', amount: 50 },
+      { type: 'medkit', label: 'Botiquín del Barrio (+1)', amount: 1 },
+      { type: 'helmet', label: 'Casco Nv.1', amount: 1 },
       { type: 'weapon', label: 'M1887-La20 (Escopeta)', amount: 12, weaponId: 'm1887_20' },
       { type: 'bag', label: 'Mochila Táctica (+Capacidad)', amount: 1 },
+      { type: 'ammo', label: 'Caja de Munición (+36)', amount: 36 },
       { type: 'weapon', label: 'AWM-Estero (Francotirador)', amount: 10, weaponId: 'awm_estero' },
-      { type: 'gloo', label: 'Pared Gloo (+1)', amount: 1 },
+      { type: 'shield', label: 'Chaleco Nv.1', amount: 1 },
+      { type: 'bombs', label: 'Bombas: granada, cegadora y humo', amount: 1 },
+      { type: 'medkit', label: 'Botiquín del Barrio (+1)', amount: 1 },
+      { type: 'shield', label: 'Chaleco Nv.3', amount: 3 },
+      { type: 'helmet', label: 'Casco Nv.2', amount: 2 },
     ];
 
     spawns.forEach((pos, idx) => {
@@ -74,7 +87,7 @@ export class LootSystem {
       z,
       collected: false,
     };
-    const mesh = this.createLootMesh(type, weaponId);
+    const mesh = this.createLootMesh(type, amount, weaponId);
     mesh.position.set(x, y, z);
     this.group.add(mesh);
     this.records.push({ item, mesh, baseY: y });
@@ -145,19 +158,35 @@ export class LootSystem {
       case 'medkit':
         inv.medkits += item.amount;
         return `Recogiste Botiquín (Total: ${inv.medkits})`;
-      case 'shield':
-        vitals.shield = Math.min(vitals.maxShield, vitals.shield + item.amount);
-        return `Chaleco equipado (${Math.round(vitals.shield)}/${vitals.maxShield})`;
+      case 'shield': {
+        // Uno mejor se cambia; uno igual o peor sirve para reparar el que llevas puesto
+        if (item.amount >= vitals.armorLevel) {
+          vitals.armorLevel = item.amount;
+          vitals.maxShield = ARMOR[item.amount].max;
+          vitals.shield = vitals.maxShield;
+          return `${ARMOR[item.amount].name} puesto: absorbe ${Math.round(ARMOR[item.amount].absorb * 100)} % del daño`;
+        }
+        vitals.shield = Math.min(vitals.maxShield, vitals.shield + 35);
+        return `Chaleco reparado (${Math.round(vitals.shield)}/${vitals.maxShield})`;
+      }
+      case 'helmet':
+        vitals.helmetLevel = Math.max(vitals.helmetLevel, item.amount);
+        return `Casco Nv.${vitals.helmetLevel}: protege de tiros a la cabeza`;
+      case 'bombs':
+        give(inv, 'granada', 1);
+        give(inv, 'cegadora', 1);
+        give(inv, 'humo', 1);
+        return 'Bombas: +1 granada, +1 cegadora, +1 humo';
       case 'gloo':
         inv.glooWalls = Math.min(8, inv.glooWalls + item.amount);
-        inv.throwables.globo = Math.min(6, inv.throwables.globo + 1);
+        give(inv, 'globo', 1);
         return `Pared Gloo +${item.amount} y +1 Globo`;
       case 'bag':
         inv.bagLevel = Math.min(3, inv.bagLevel + 1);
         inv.maxAmmoCapacity = 120 + (inv.bagLevel - 1) * 80;
-        inv.throwables.pintura = Math.min(4, inv.throwables.pintura + 1);
-        inv.throwables.humo = Math.min(4, inv.throwables.humo + 1);
-        return `Mochila Nv.${inv.bagLevel} (+Pintura y Humo)`;
+        give(inv, 'granada', 1);
+        give(inv, 'pintura', 1);
+        return `Mochila Nv.${inv.bagLevel} (+1 granada y +1 pintura)`;
       default:
         return null;
     }
@@ -184,21 +213,22 @@ export class LootSystem {
   /** Un solo modelo por tipo de botín (y por WeaponId en armas), compartido entre partidas */
   private readonly lootModels = new Map<string, THREE.Group>();
 
-  private createLootMesh(type: LootType, weaponId?: WeaponId): THREE.Group {
-    const key = type === 'weapon' ? `weapon:${weaponId || 'm4_suburbio'}` : type;
+  private createLootMesh(type: LootType, amount: number, weaponId?: WeaponId): THREE.Group {
+    const leveled = type === 'shield' || type === 'helmet';
+    const key = type === 'weapon' ? `weapon:${weaponId || 'm4_suburbio'}` : leveled ? type + amount : type;
     let model = this.lootModels.get(key);
     if (!model) {
-      model = this.buildLootModel(type, weaponId);
+      model = this.buildLootModel(type, amount, weaponId);
       if (type !== 'weapon') mergeStatic(model, [], 'solid');
       this.lootModels.set(key, model);
     }
     return model.clone();
   }
 
-  private buildLootModel(type: LootType, weaponId?: WeaponId): THREE.Group {
+  private buildLootModel(type: LootType, amount: number, weaponId?: WeaponId): THREE.Group {
     const g = new THREE.Group();
     const wDef = type === 'weapon' ? WEAPONS[weaponId || 'm4_suburbio'] : null;
-    const color = wDef ? wDef.color : LOOT_COLORS[type];
+    const color = wDef ? wDef.color : type === 'shield' ? ARMOR[amount].color : type === 'helmet' && amount === 1 ? '#38bdf8' : LOOT_COLORS[type];
     const mat = new THREE.MeshLambertMaterial({ color });
 
     if (type === 'weapon') {
@@ -215,7 +245,22 @@ export class LootSystem {
       );
       g.add(box, cross);
     } else if (type === 'shield') {
-      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.6, 0.25), mat));
+      const dark = new THREE.MeshLambertMaterial({ color: '#1e293b' });
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.26), mat);
+      const straps = [-0.18, 0.18].map((x) => new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.28), mat).translateX(x).translateY(0.33));
+      const pockets = [-0.15, 0.15].map((x) => new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.06), dark).translateX(x).translateY(-0.1).translateZ(0.15));
+      g.add(plate, ...straps, ...pockets);
+    } else if (type === 'helmet') {
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), mat);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.09, 0.1), new THREE.MeshLambertMaterial({ color: '#1e293b' }));
+      visor.position.set(0, 0.04, 0.27);
+      g.add(dome, visor);
+    } else if (type === 'bombs') {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.4), mat);
+      crate.position.y = -0.12;
+      const colors = ['#3f7a2e', '#f1f5f9', '#64748b'];
+      const cans = colors.map((c, i) => new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 8), new THREE.MeshLambertMaterial({ color: c })).translateX(-0.19 + i * 0.19).translateY(0.1));
+      g.add(crate, ...cans);
     } else if (type === 'gloo') {
       const shield = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.16), mat);
       const core = new THREE.Mesh(

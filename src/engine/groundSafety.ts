@@ -18,6 +18,15 @@ export function groundAt(x: number, z: number, currentY: number, surfaces: Walka
   return bestY;
 }
 
+/** Impulso del trampolín que se está pisando, o 0 */
+export function launchAt(x: number, z: number, y: number, surfaces: WalkableSurface[]): number {
+  for (let i = 0; i < surfaces.length; i++) {
+    const s = surfaces[i];
+    if (s.launch && x > s.minX && x < s.maxX && z > s.minZ && z < s.maxZ && Math.abs(y - s.y) < 0.2) return s.launch;
+  }
+  return 0;
+}
+
 /**
  * Distancia a la primera pared, auto o suelo en la dirección dada (o `maxDist` si no hay nada).
  * Usa las cajas de choque: cuesta muchísimo menos que revisar cada triángulo del mapa por bala.
@@ -53,11 +62,44 @@ export function rayWorld(
   return best;
 }
 
+/** ¿Hay una pared, un auto o una Pared Gloo entre dos puntos? El agua no tapa. */
+export function lineBlocked(
+  a: { x: number; y: number; z: number },
+  b: { x: number; y: number; z: number },
+  colliders: BoxCollider[],
+): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.tag === 'water') continue;
+    let near = 0;
+    let far = 1;
+    for (let k = 0; k < 3 && near <= far; k++) {
+      const p = k === 0 ? a.x : k === 1 ? a.y : a.z;
+      const v = k === 0 ? dx : k === 1 ? dy : dz;
+      const lo = k === 0 ? c.minX : k === 1 ? c.minY : c.minZ;
+      const hi = k === 0 ? c.maxX : k === 1 ? c.maxY : c.maxZ;
+      if (Math.abs(v) < 1e-8) {
+        if (p < lo || p > hi) far = -1;
+        continue;
+      }
+      const t1 = (lo - p) / v;
+      const t2 = (hi - p) / v;
+      near = Math.max(near, Math.min(t1, t2));
+      far = Math.min(far, Math.max(t1, t2));
+    }
+    if (near <= far) return true;
+  }
+  return false;
+}
+
 /** Primer objeto que ocupa ese punto, o null si está libre. */
 export function blockedBy(x: number, z: number, y: number, r: number, colliders: BoxCollider[]): BoxCollider | null {
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    if (y >= c.maxY - 0.15) continue;
+    if (y >= c.maxY - 0.15 || y + 1.7 < c.minY) continue;
     if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) return c;
   }
   return null;

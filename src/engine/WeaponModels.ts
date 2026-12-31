@@ -18,13 +18,10 @@ interface WeaponAsset {
   spec: WeaponSpec;
 }
 
-// Paleta compartida: tonos oscuros contrastados + madera estilizada; solo el acento es brillante
+// Tonos comunes; cada arma trae además su propia piel y piezas que brillan
 const DARK = 0x161d29;
-const BODY = 0x263244;
 const METAL = 0x475569;
 const LIGHT = 0x64748b;
-const WOOD = 0x9c6134;
-const WOOD_DARK = 0x784722;
 
 const SPECS: Record<WeaponId, WeaponSpec> = {
   m4_suburbio: {
@@ -58,8 +55,8 @@ const SPECS: Record<WeaponId, WeaponSpec> = {
     cycleKind: 'none',
   },
   m1887_20: {
-    muzzleY: 0.09,
-    muzzleZ: 0.56,
+    muzzleY: 0.1,
+    muzzleZ: 0.58,
     recoilZ: 0.092,
     recoilPitch: 0.17,
     recoilSpeed: 24,
@@ -84,7 +81,16 @@ let sharedMaterial: THREE.MeshLambertMaterial | null = null;
 
 function getSharedMaterial(): THREE.MeshLambertMaterial {
   if (!sharedMaterial) {
+    // El atributo "glow" enciende cada pieza sin gastar un segundo dibujo por arma
     sharedMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+    sharedMaterial.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor * vGlow * 1.1;');
+    };
   }
   return sharedMaterial;
 }
@@ -118,8 +124,10 @@ function pushPart(
   geo.applyMatrix4(tmpMat);
   geo.computeVertexNormals();
 
-  tmpColor.setHex(hex);
+  const glows = hex >= GLOW;
+  tmpColor.setHex(hex & 0xffffff);
   const count = geo.attributes.position.count;
+  geo.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(count).fill(glows ? 1 : 0), 1));
   const colors = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
     colors[i * 3] = tmpColor.r;
@@ -163,117 +171,154 @@ function cyl(
   pushPart(parts, new THREE.CylinderGeometry(rTop, rBot, len, seg), hex, x, y, z, rx, ry, rz);
 }
 
+/** Sumado a un color, esa pieza brilla con luz propia (ver getSharedMaterial) */
+const GLOW = 0x1000000;
+
 function buildWeaponGeometry(id: WeaponId): THREE.BufferGeometry {
   const p: THREE.BufferGeometry[] = [];
 
   if (id === 'm4_suburbio') {
-    const acc = 0x38bdf8;
-    // Largo total: z = -0.26 a +0.59 (0.85 m)
-    box(p, 0.044, 0.115, 0.048, DARK, 0, -0.02, -0.005, 0.24); // empuñadura en origen
-    box(p, 0.056, 0.082, 0.22, BODY, 0, 0.075, 0.055); // receptor
-    box(p, 0.048, 0.022, 0.18, DARK, 0, 0.122, 0.06); // riel superior
-    // Mira holo corta exagerada (+15%)
-    box(p, 0.058, 0.062, 0.095, DARK, 0, 0.158, 0.045);
-    box(p, 0.062, 0.022, 0.075, acc, 0, 0.168, 0.045);
-    // Culata táctica moderna
-    cyl(p, 0.02, 0.02, 0.17, 6, METAL, 0, 0.085, -0.14);
-    box(p, 0.05, 0.118, 0.085, BODY, 0, 0.055, -0.218);
-    box(p, 0.054, 0.122, 0.018, DARK, 0, 0.055, -0.251);
-    // Guardamano ventilado + acento celeste
-    box(p, 0.062, 0.068, 0.25, METAL, 0, 0.082, 0.29);
-    box(p, 0.068, 0.018, 0.21, acc, 0, 0.086, 0.29);
-    // Cargador curvo suave
-    box(p, 0.04, 0.145, 0.064, DARK, 0, -0.032, 0.125, -0.18);
-    box(p, 0.044, 0.018, 0.068, acc, 0, -0.104, 0.138, -0.18);
-    // Cañón + bocacha hasta +0.59
-    cyl(p, 0.018, 0.018, 0.18, 8, METAL, 0, 0.085, 0.495);
-    cyl(p, 0.026, 0.022, 0.04, 8, DARK, 0, 0.085, 0.57);
+    // "Estero": blanca y celeste, con riel de luz
+    const skin = 0xe8f1f8;
+    const blue = 0x1583c7;
+    const neon = GLOW + 0x2fd6ff;
+    box(p, 0.05, 0.12, 0.052, DARK, 0, -0.02, -0.005, 0.24); // empuñadura en origen
+    box(p, 0.066, 0.092, 0.23, skin, 0, 0.075, 0.055); // receptor
+    box(p, 0.07, 0.034, 0.13, blue, 0, 0.06, 0.05);
+    box(p, 0.05, 0.024, 0.42, DARK, 0, 0.128, 0.16); // riel superior
+    // Mira holográfica con cristal
+    box(p, 0.066, 0.018, 0.1, DARK, 0, 0.146, 0.05);
+    for (const sx of [-1, 1]) box(p, 0.01, 0.07, 0.07, DARK, sx * 0.032, 0.185, 0.05);
+    box(p, 0.066, 0.012, 0.07, DARK, 0, 0.222, 0.05);
+    box(p, 0.052, 0.056, 0.006, neon, 0, 0.186, 0.07);
+    // Culata
+    cyl(p, 0.022, 0.022, 0.17, 6, METAL, 0, 0.085, -0.14);
+    box(p, 0.056, 0.13, 0.1, skin, 0, 0.055, -0.215);
+    box(p, 0.06, 0.05, 0.06, blue, 0, 0.08, -0.215);
+    box(p, 0.06, 0.134, 0.02, DARK, 0, 0.055, -0.262);
+    // Guardamano ventilado con luz a los lados
+    box(p, 0.072, 0.076, 0.26, blue, 0, 0.082, 0.29);
+    box(p, 0.076, 0.02, 0.23, neon, 0, 0.09, 0.29);
+    for (let i = 0; i < 4; i++) box(p, 0.08, 0.034, 0.018, skin, 0, 0.066, 0.2 + i * 0.06);
+    box(p, 0.03, 0.09, 0.036, DARK, 0, 0.005, 0.33, -0.12); // empuñadura delantera
+    // Cargador
+    box(p, 0.046, 0.15, 0.07, skin, 0, -0.032, 0.125, -0.18);
+    box(p, 0.05, 0.02, 0.074, neon, 0, -0.075, 0.133, -0.18);
+    box(p, 0.05, 0.026, 0.074, blue, 0, -0.108, 0.139, -0.18);
+    cyl(p, 0.02, 0.02, 0.18, 8, METAL, 0, 0.085, 0.495);
+    cyl(p, 0.031, 0.026, 0.07, 8, DARK, 0, 0.085, 0.56);
+    cyl(p, 0.033, 0.033, 0.012, 8, neon, 0, 0.085, 0.53);
   } else if (id === 'ak_chambers') {
-    const acc = 0xf97316;
-    // Largo total: z = -0.27 a +0.63 (0.90 m)
-    box(p, 0.044, 0.115, 0.048, WOOD_DARK, 0, -0.02, -0.006, 0.26); // empuñadura
-    box(p, 0.058, 0.084, 0.25, BODY, 0, 0.074, 0.075); // receptor robusto
-    box(p, 0.05, 0.024, 0.22, DARK, 0, 0.122, 0.065); // tapa superior
-    // Culata de madera inclinada
-    box(p, 0.048, 0.092, 0.23, WOOD, 0, 0.042, -0.155, -0.15);
-    box(p, 0.05, 0.108, 0.022, DARK, 0, 0.024, -0.259);
-    // Guardamano de madera + tubo de gas
-    box(p, 0.064, 0.064, 0.2, WOOD, 0, 0.078, 0.295);
-    box(p, 0.068, 0.018, 0.17, acc, 0, 0.085, 0.295);
-    cyl(p, 0.016, 0.016, 0.16, 6, METAL, 0, 0.116, 0.35);
-    // Cargador banana MUY curvo (+15% exagerado en 3 tramos)
-    box(p, 0.042, 0.095, 0.066, DARK, 0, -0.008, 0.145, -0.18);
-    box(p, 0.042, 0.095, 0.064, BODY, 0, -0.09, 0.172, -0.45);
-    box(p, 0.044, 0.088, 0.062, DARK, 0, -0.155, 0.22, -0.76);
-    box(p, 0.048, 0.024, 0.068, acc, 0, -0.122, 0.195, -0.6);
-    // Cañón largo + mira delantera alta hasta +0.63
-    cyl(p, 0.019, 0.019, 0.24, 8, METAL, 0, 0.085, 0.505);
-    box(p, 0.022, 0.058, 0.028, DARK, 0, 0.118, 0.575);
-    cyl(p, 0.025, 0.021, 0.036, 8, acc, 0, 0.085, 0.612);
+    // "Fogón": madera encendida, negro mate y cargador dorado
+    const fire = GLOW + 0xff7a1a;
+    const gold = 0xf2b632;
+    const wood = 0xb4521e;
+    box(p, 0.05, 0.12, 0.052, 0x7c3413, 0, -0.02, -0.006, 0.26); // empuñadura
+    box(p, 0.068, 0.094, 0.26, 0x20242c, 0, 0.074, 0.075); // receptor robusto
+    box(p, 0.056, 0.034, 0.24, 0x3a404c, 0, 0.128, 0.065); // tapa superior
+    for (let i = 0; i < 4; i++) box(p, 0.06, 0.01, 0.02, fire, 0, 0.143, -0.02 + i * 0.05);
+    // Culata de madera
+    box(p, 0.056, 0.1, 0.24, wood, 0, 0.042, -0.155, -0.15);
+    box(p, 0.06, 0.026, 0.16, gold, 0, 0.05, -0.16, -0.15);
+    box(p, 0.058, 0.118, 0.026, DARK, 0, 0.022, -0.262);
+    // Guardamano + tubo de gas
+    box(p, 0.076, 0.074, 0.21, wood, 0, 0.074, 0.295);
+    for (let i = 0; i < 3; i++) box(p, 0.08, 0.05, 0.018, fire, 0, 0.074, 0.235 + i * 0.06, 0.5);
+    cyl(p, 0.019, 0.019, 0.2, 6, gold, 0, 0.122, 0.33);
+    // Cargador banana muy curvo
+    box(p, 0.048, 0.1, 0.07, gold, 0, -0.008, 0.145, -0.18);
+    box(p, 0.05, 0.1, 0.068, 0x20242c, 0, -0.09, 0.172, -0.45);
+    box(p, 0.048, 0.095, 0.066, gold, 0, -0.158, 0.222, -0.76);
+    box(p, 0.053, 0.022, 0.07, fire, 0, -0.127, 0.196, -0.6);
+    // Cañón con freno de boca
+    cyl(p, 0.021, 0.021, 0.24, 8, METAL, 0, 0.085, 0.505);
+    box(p, 0.026, 0.07, 0.03, DARK, 0, 0.12, 0.54);
+    cyl(p, 0.036, 0.028, 0.07, 8, 0x20242c, 0, 0.085, 0.6);
+    cyl(p, 0.038, 0.038, 0.014, 8, fire, 0, 0.085, 0.58);
   } else if (id === 'mp40_barrio') {
-    const acc = 0xfacc15;
-    // Largo total: z = -0.17 a +0.43 (0.60 m)
-    box(p, 0.042, 0.11, 0.044, DARK, 0, -0.018, 0, 0.2); // empuñadura
-    // Cuerpo tubular compacto
-    cyl(p, 0.03, 0.03, 0.34, 8, BODY, 0, 0.08, 0.125);
-    box(p, 0.054, 0.054, 0.19, DARK, 0, 0.052, 0.085);
-    box(p, 0.058, 0.018, 0.17, acc, 0, 0.082, 0.16);
-    // Culata plegable ligera
-    cyl(p, 0.01, 0.01, 0.16, 6, METAL, -0.022, 0.072, -0.09);
-    cyl(p, 0.01, 0.01, 0.16, 6, METAL, 0.022, 0.072, -0.09);
-    box(p, 0.054, 0.095, 0.02, DARK, 0, 0.048, -0.16);
-    // Cargador recto y EXTRA LARGO hacia abajo (+15%)
-    box(p, 0.04, 0.05, 0.05, METAL, 0, 0.02, 0.22);
-    box(p, 0.036, 0.275, 0.044, DARK, 0, -0.125, 0.22, -0.04);
-    box(p, 0.042, 0.03, 0.05, acc, 0, -0.258, 0.225, -0.04);
-    // Cañón corto + cubre-boca amarillo hasta +0.43
-    cyl(p, 0.016, 0.016, 0.145, 8, METAL, 0, 0.08, 0.355);
-    box(p, 0.024, 0.046, 0.032, acc, 0, 0.104, 0.405);
+    // "Taxi": amarilla con cuadros negros, como los taxis de Guayaquil
+    const taxi = 0xffc91f;
+    const ink = 0x14171d;
+    const lamp = GLOW + 0xfff06a;
+    box(p, 0.048, 0.115, 0.048, ink, 0, -0.018, 0, 0.2); // empuñadura
+    box(p, 0.07, 0.088, 0.33, taxi, 0, 0.078, 0.115); // cuerpo
+    // Cuadros de taxi a ambos lados
+    for (let i = 0; i < 8; i++) box(p, 0.074, 0.02, 0.036, ink, 0, i % 2 ? 0.088 : 0.068, -0.012 + i * 0.036);
+    // Letrero de taxi encendido
+    box(p, 0.044, 0.014, 0.13, ink, 0, 0.128, 0.09);
+    box(p, 0.05, 0.036, 0.09, lamp, 0, 0.152, 0.09);
+    // Culata plegable
+    for (const sx of [-1, 1]) cyl(p, 0.011, 0.011, 0.16, 6, METAL, sx * 0.024, 0.074, -0.1);
+    box(p, 0.062, 0.1, 0.022, ink, 0, 0.05, -0.18);
+    // Cargador recto extra largo
+    box(p, 0.046, 0.06, 0.056, ink, 0, 0.02, 0.22);
+    box(p, 0.04, 0.28, 0.048, taxi, 0, -0.125, 0.22, -0.04);
+    for (let i = 0; i < 3; i++) box(p, 0.044, 0.026, 0.052, ink, 0, -0.06 - i * 0.075, 0.22, -0.04);
+    box(p, 0.046, 0.02, 0.054, lamp, 0, -0.262, 0.226, -0.04);
+    // Cañón corto con silenciador
+    cyl(p, 0.018, 0.018, 0.06, 8, METAL, 0, 0.08, 0.3);
+    cyl(p, 0.032, 0.032, 0.12, 10, ink, 0, 0.08, 0.37);
+    cyl(p, 0.034, 0.034, 0.014, 10, lamp, 0, 0.08, 0.325);
   } else if (id === 'm1887_20') {
-    const acc = 0xef4444;
-    // Largo total: z = -0.24 a +0.56 (0.80 m), SIN cargador
-    box(p, 0.052, 0.105, 0.054, WOOD_DARK, 0, -0.012, -0.01, 0.36); // empuñadura curva
-    box(p, 0.052, 0.082, 0.19, WOOD, 0, 0.026, -0.145, -0.22); // culata corta robusta
-    box(p, 0.054, 0.092, 0.02, DARK, 0, 0.008, -0.23);
-    // Receptor grueso sin cargador
-    box(p, 0.072, 0.09, 0.18, BODY, 0, 0.076, 0.085);
-    box(p, 0.076, 0.024, 0.13, acc, 0, 0.082, 0.085);
-    // Palanca inferior visible y exagerada (+15%)
-    box(p, 0.024, 0.016, 0.135, LIGHT, 0, -0.048, 0.072);
-    box(p, 0.024, 0.068, 0.018, LIGHT, 0, -0.014, 0.135);
-    box(p, 0.028, 0.022, 0.075, acc, 0, -0.05, 0.078);
-    // Guardamano de madera
-    box(p, 0.072, 0.058, 0.17, WOOD, 0, 0.058, 0.25);
-    // Cañón DOBLE grueso superpuesto (+15%) hasta +0.56
-    cyl(p, 0.027, 0.027, 0.4, 8, METAL, 0, 0.105, 0.36);
-    cyl(p, 0.027, 0.027, 0.39, 8, DARK, 0, 0.058, 0.355);
-    box(p, 0.062, 0.092, 0.04, acc, 0, 0.082, 0.49);
+    // "Diablada": roja y negra, doble cañón ancho que brilla por dentro
+    const red = 0xc8171f;
+    const ember = GLOW + 0xff3b2f;
+    const gold = 0xf2b632;
+    box(p, 0.058, 0.11, 0.058, 0x4a1410, 0, -0.012, -0.01, 0.36); // empuñadura curva
+    box(p, 0.06, 0.092, 0.2, 0x6d1d14, 0, 0.026, -0.145, -0.22); // culata corta
+    box(p, 0.064, 0.024, 0.13, gold, 0, 0.034, -0.145, -0.22);
+    box(p, 0.062, 0.1, 0.024, DARK, 0, 0.004, -0.235);
+    box(p, 0.086, 0.104, 0.19, red, 0, 0.076, 0.085); // receptor grueso
+    box(p, 0.09, 0.03, 0.12, 0x1b1d22, 0, 0.07, 0.085);
+    box(p, 0.092, 0.012, 0.1, ember, 0, 0.07, 0.085);
+    // Cuernos: punto de mira trasero
+    for (const sx of [-1, 1]) pushPart(p, new THREE.ConeGeometry(0.016, 0.075, 5), gold, sx * 0.036, 0.158, 0.02, -0.35, 0, sx * -0.35);
+    // Palanca inferior
+    box(p, 0.028, 0.018, 0.14, gold, 0, -0.052, 0.072);
+    box(p, 0.028, 0.074, 0.02, gold, 0, -0.014, 0.137);
+    box(p, 0.084, 0.066, 0.17, 0x6d1d14, 0, 0.052, 0.255); // guardamano
+    for (let i = 0; i < 3; i++) box(p, 0.088, 0.07, 0.012, 0x1b1d22, 0, 0.052, 0.2 + i * 0.05);
+    // Doble cañón lado a lado
+    for (const sx of [-1, 1]) {
+      cyl(p, 0.033, 0.033, 0.4, 9, 0x30343d, sx * 0.034, 0.1, 0.36);
+      cyl(p, 0.039, 0.037, 0.05, 9, red, sx * 0.034, 0.1, 0.535);
+      cyl(p, 0.026, 0.026, 0.006, 9, ember, sx * 0.034, 0.1, 0.562);
+    }
+    box(p, 0.02, 0.02, 0.36, gold, 0, 0.136, 0.35);
   } else {
-    // awm_estero — Largo total: z = -0.34 a +0.86 (1.20 m)
-    const acc = 0x22c55e;
-    box(p, 0.044, 0.115, 0.048, DARK, 0, -0.02, -0.005, 0.22); // empuñadura
-    // Culata larga esquelética con apoyo de mejilla
-    box(p, 0.05, 0.044, 0.29, BODY, 0, 0.074, -0.185);
-    box(p, 0.042, 0.024, 0.25, BODY, 0, -0.01, -0.175, -0.08);
-    box(p, 0.052, 0.125, 0.032, DARK, 0, 0.035, -0.324);
-    box(p, 0.054, 0.03, 0.11, acc, 0, 0.112, -0.195);
-    // Chasis estilizado largo con acento verde
-    box(p, 0.058, 0.078, 0.42, BODY, 0, 0.072, 0.165);
-    box(p, 0.064, 0.022, 0.36, acc, 0, 0.072, 0.175);
-    box(p, 0.04, 0.072, 0.078, DARK, 0, 0.005, 0.115); // cargador compacto
-    // Cerrojo lateral
-    cyl(p, 0.011, 0.011, 0.065, 6, LIGHT, 0.042, 0.09, 0.03, 0, 0, Math.PI / 2);
-    // MIRA TELESCÓPICA GRANDE (+15% exagerada)
-    box(p, 0.034, 0.048, 0.024, DARK, 0, 0.132, 0.045);
-    box(p, 0.034, 0.048, 0.024, DARK, 0, 0.132, 0.185);
-    cyl(p, 0.024, 0.024, 0.28, 8, DARK, 0, 0.168, 0.12);
-    cyl(p, 0.042, 0.026, 0.11, 8, BODY, 0, 0.168, 0.305); // campana delantera grande
-    cyl(p, 0.045, 0.045, 0.016, 8, acc, 0, 0.168, 0.356); // aro lente brillante
-    cyl(p, 0.032, 0.024, 0.065, 8, BODY, 0, 0.168, -0.045); // ocular
-    // Cañón largo y fino + freno de boca ancho hasta +0.86
-    cyl(p, 0.017, 0.021, 0.44, 8, METAL, 0, 0.09, 0.59);
-    box(p, 0.052, 0.044, 0.072, DARK, 0, 0.09, 0.824);
-    box(p, 0.056, 0.016, 0.05, acc, 0, 0.09, 0.824);
+    // "Iguana": francotirador verde con mira enorme y cresta
+    const green = 0x1f9d4d;
+    const lime = GLOW + 0x7dff6a;
+    const dark = 0x12211a;
+    box(p, 0.05, 0.12, 0.052, dark, 0, -0.02, -0.005, 0.22); // empuñadura
+    // Culata esquelética con apoyo
+    box(p, 0.058, 0.05, 0.3, green, 0, 0.076, -0.185);
+    box(p, 0.048, 0.028, 0.26, dark, 0, -0.012, -0.178, -0.08);
+    box(p, 0.06, 0.14, 0.036, dark, 0, 0.035, -0.33);
+    box(p, 0.062, 0.034, 0.13, 0x8ee34b, 0, 0.118, -0.195);
+    // Chasis
+    box(p, 0.07, 0.09, 0.44, green, 0, 0.072, 0.165);
+    box(p, 0.074, 0.018, 0.4, lime, 0, 0.062, 0.175);
+    box(p, 0.074, 0.03, 0.18, dark, 0, 0.098, 0.28);
+    box(p, 0.05, 0.1, 0.09, dark, 0, -0.005, 0.115); // cargador
+    // Cresta de iguana sobre el cañón
+    for (let i = 0; i < 6; i++) pushPart(p, new THREE.ConeGeometry(0.017, 0.062 - i * 0.004, 4), 0x8ee34b, 0, 0.142, 0.42 + i * 0.052, -0.35);
+    cyl(p, 0.013, 0.013, 0.08, 6, LIGHT, 0.055, 0.09, 0.03, 0, 0, Math.PI / 2); // cerrojo
+    pushPart(p, new THREE.IcosahedronGeometry(0.02, 0), LIGHT, 0.096, 0.09, 0.03);
+    // MIRA TELESCÓPICA
+    for (const z of [0.03, 0.2]) box(p, 0.042, 0.06, 0.028, dark, 0, 0.14, z);
+    cyl(p, 0.031, 0.031, 0.3, 10, dark, 0, 0.185, 0.12);
+    cyl(p, 0.056, 0.033, 0.13, 10, green, 0, 0.185, 0.325);
+    cyl(p, 0.06, 0.06, 0.02, 10, dark, 0, 0.185, 0.39);
+    cyl(p, 0.05, 0.05, 0.006, 10, lime, 0, 0.185, 0.401);
+    cyl(p, 0.044, 0.033, 0.075, 10, green, 0, 0.185, -0.055);
+    cyl(p, 0.022, 0.022, 0.04, 8, 0x8ee34b, 0, 0.228, 0.12, 0); // torreta
+    // Cañón largo + freno de boca
+    cyl(p, 0.02, 0.025, 0.46, 8, METAL, 0, 0.09, 0.59);
+    box(p, 0.064, 0.052, 0.09, dark, 0, 0.09, 0.82);
+    box(p, 0.068, 0.018, 0.022, lime, 0, 0.09, 0.8);
+    box(p, 0.068, 0.018, 0.022, lime, 0, 0.09, 0.84);
+    for (const sx of [-1, 1]) box(p, 0.012, 0.15, 0.014, METAL, sx * 0.045, 0.0, 0.42, 0.25, 0, sx * 0.4); // bípode
   }
 
   const merged = mergeGeometries(p, false);

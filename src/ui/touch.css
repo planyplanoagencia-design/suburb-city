@@ -1,0 +1,170 @@
+/* ==================== MANDOS TÁCTILES ====================
+   Cada botón se define con su centro (--x, --y desde su esquina de abajo) y su diámetro (--d).
+   El disparo es el eje del pulgar derecho; lo que más se usa queda en el primer anillo. */
+.icons { display: none; }
+.touch-controls {
+  --k: 1;
+  --op: 0.85;
+  position: fixed;
+  inset: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  z-index: 2;
+  pointer-events: none;
+}
+.joystick-zone, .look-zone { position: absolute; bottom: 0; pointer-events: auto; touch-action: none; }
+.joystick-zone { left: 0; width: 40%; height: 72%; }
+.look-zone { right: 0; width: 60%; height: 100%; z-index: 1; }
+
+.joystick-base {
+  position: absolute;
+  left: calc(96px * var(--k));
+  top: calc(100% - 92px * var(--k));
+  width: 116px;
+  height: 116px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.22);
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: 0.6;
+}
+.joystick-base.on { opacity: 1; background: rgba(15, 23, 42, 0.38); border-color: rgba(255, 255, 255, 0.55); }
+.joystick-knob { width: 50px; height: 50px; border-radius: 50%; background: rgba(248, 250, 252, 0.88); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+.sprint-lock-pill {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  padding: 2px 8px;
+  border-radius: 99px;
+  font: 800 9px/1.4 system-ui, sans-serif;
+  background: #f59e0b;
+  color: #111827;
+  white-space: nowrap;
+  opacity: 0;
+}
+.sprint-lock-pill.active { opacity: 1; }
+
+.tbtn {
+  --d: 48;
+  --c: 255, 255, 255;
+  position: absolute;
+  z-index: 10;
+  right: calc((var(--x) - var(--d) / 2) * var(--k) * 1px);
+  bottom: calc((var(--y) - var(--d) / 2) * var(--k) * 1px);
+  width: calc(var(--d) * var(--k) * 1px);
+  height: calc(var(--d) * var(--k) * 1px);
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid rgba(var(--c), 0.75);
+  background: rgba(10, 16, 28, 0.55);
+  color: rgb(var(--c));
+  font-size: calc(var(--d) * var(--k) * 0.42px);
+  line-height: 1;
+  opacity: var(--op);
+  pointer-events: auto;
+  touch-action: none;
+}
+.tbtn svg {
+  width: 56%;
+  height: 56%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+/* Número o texto pequeño: cuántas quedan, aumento de la mira, segundos que faltan */
+.tbtn[data-n]:not([data-n=''])::after {
+  content: attr(data-n);
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 18px;
+  padding: 2px 4px;
+  border-radius: 9px;
+  background: #0b1320;
+  border: 1.5px solid currentColor;
+  color: #fff;
+  font: 800 10.5px/1.1 system-ui, sans-serif;
+  text-align: center;
+}
+.tbtn[data-n='0'], .tbtn.cooling { filter: grayscale(1) brightness(0.65); }
+.tbtn.active { background: rgba(245, 158, 11, 0.85); color: #111827; }
+/* El brillo rodea el dedo: se ve aunque el pulgar tape el botón */
+.tbtn.press { opacity: 1; background: rgba(var(--c), 0.35); box-shadow: 0 0 0 7px rgba(var(--c), 0.3), 0 0 22px rgba(var(--c), 0.75); }
+
+#tbtn-fire { --x: 84; --y: 90; --d: 80; --c: 255, 186, 120; background: rgba(194, 65, 12, 0.72); }
+#tbtn-aim { --x: 58; --y: 166; --d: 54; --c: 254, 240, 138; }
+#tbtn-jump { --x: 150; --y: 132; --d: 54; }
+#tbtn-crouch { --x: 158; --y: 72; --d: 50; }
+#tbtn-reload { --x: 134; --y: 26; --d: 44; }
+#tbtn-dash { --x: 114; --y: 185; --d: 46; --c: 125, 211, 252; }
+#tbtn-gloo { --x: 210; --y: 150; --d: 48; --c: 103, 232, 249; }
+#tbtn-throw { --x: 216; --y: 94; --d: 50; --c: 249, 168, 212; }
+#tbtn-bomb-pick { --x: 262; --y: 130; --d: 36; --c: 249, 168, 212; }
+
+/* Mano izquierda: segundo disparo y asomarse, que solo sale al apuntar */
+#tbtn-fire-left, #tbtn-lean-l, #tbtn-lean-r { right: auto; left: calc((var(--x) - var(--d) / 2) * var(--k) * 1px); }
+#tbtn-fire-left { --x: 40; --y: 212; --d: 54; --c: 255, 186, 120; background: rgba(194, 65, 12, 0.55); }
+#tbtn-lean-l { --x: 98; --y: 218; --d: 44; }
+#tbtn-lean-r { --x: 150; --y: 218; --d: 44; }
+#tbtn-lean-r svg { transform: scaleX(-1); }
+.touch-controls:not(.aiming):not(.editing) :is(#tbtn-lean-l, #tbtn-lean-r) { display: none; }
+
+/* Solo se ve lo que sirve en cada momento */
+#tbtn-seat { --x: 104; --y: 84; --d: 66; --c: 134, 239, 172; align-content: center; }
+#tbtn-seat svg { width: 24px; height: 24px; }
+#tbtn-seat small { font: 800 9px/1.2 system-ui, sans-serif; pointer-events: none; }
+[data-ctx='ride'] #tbtn-bomb-pick { --y: 130; }
+[data-ctx='ride'] #tbtn-seat { --x: 158; --y: 76; --d: 54; }
+[data-ctx='ride'] #tbtn-seat svg { width: 20px; height: 18px; }
+[data-ctx='ride'] #tbtn-seat small { font-size: 8px; }
+.touch-controls:is([data-ctx='air'], [data-ctx='drive']):not(.editing) .tbtn:not(#tbtn-seat),
+.touch-controls[data-ctx='ride']:not(.editing) .tbtn:not(#tbtn-fire, #tbtn-fire-left, #tbtn-aim, #tbtn-reload, #tbtn-throw, #tbtn-bomb-pick, #tbtn-seat),
+.touch-controls:not(.can-swap) #tbtn-seat, .editing #tbtn-seat,
+[data-ctx='ride'] .joystick-zone { display: none; }
+#hud-layer:has(.touch-controls:is([data-ctx='air'], [data-ctx='drive'])) #crosshair { opacity: 0; }
+
+/* Lo que ya tiene botón táctil no se repite en el panel de abajo */
+.touch :is(#btn-use-gloo, #btn-use-throw, #btn-use-dash) { display: none; }
+.touch .action-prompt { left: auto; right: calc(248px + env(safe-area-inset-right)); transform: none; min-height: 40px; display: grid; place-items: center; }
+.touch .action-prompt.hidden { display: none; }
+.touch #bomb-tray { left: auto; right: calc(286px + env(safe-area-inset-right)); bottom: 72px; transform: none; }
+#tbtn-drone.press { background: #0284c7; }
+
+@media (min-height: 500px) {
+  .touch-controls { --k: 1.25; }
+  .touch .action-prompt { right: 360px; bottom: 110px; }
+  .touch #bomb-tray { right: 360px; bottom: 170px; }
+}
+@media (max-height: 340px) { .touch-controls { --k: 0.9; } }
+
+/* --- Ajustes --- */
+#settings-modal { z-index: 40; }
+.set-card { width: min(640px, 100%); max-height: calc(100dvh - 12px); overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; padding: 14px 18px; border-radius: 16px; background: #101a2b; border: 2px solid var(--accent); }
+.set-card h2 { margin: 0; font-size: 18px; color: var(--accent); }
+.set-card label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; font-size: 13px; font-weight: 700; }
+.set-card input, .set-card select { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.set-card input { height: 26px; }
+.set-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.set-card button:not(.start-btn) { min-height: 40px; border-radius: 10px; border: 1px solid var(--border); background: #1e293b; color: #fff; font-weight: 700; font-size: 12.5px; }
+.set-foot { display: flex; gap: 8px; }
+.set-foot > * { flex: 1; }
+.set-card #btn-exit-lobby { border-color: #f87171; color: #fecaca; }
+
+.set-card > :is(h2, .set-btns, .set-foot, label:nth-of-type(3)) { grid-column: 1 / -1; }
+
+/* --- Acomodar mandos --- */
+#mando-editor { position: fixed; inset: 0; z-index: 45; background: rgba(8, 13, 24, 0.93); touch-action: none; }
+#mando-editor.hidden { display: none; }
+.me-bar { position: absolute; z-index: 20; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 94vw); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; }
+.me-bar p { width: 100%; margin: 0; text-align: center; font-size: 13px; font-weight: 700; }
+.me-bar label { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+.me-bar input { width: 80px; }
+.me-bar button { min-height: 38px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--border); background: #1e293b; color: #fff; font-weight: 800; font-size: 12px; }
+.me-bar [data-a='ok'] { background: #16a34a; }
+.editing .joystick-zone, .editing .look-zone { pointer-events: none; }
+.tbtn.picked { outline: 3px dashed #fff; outline-offset: 4px; }

@@ -246,6 +246,30 @@ export class WeaponSounds {
     }
   }
 
+  /** Explosión: golpe grave, estallido y cola; `kind` cambia el carácter */
+  public blast(kind: 'granada' | 'cegadora', volume: number): void {
+    const audio = this.ensureAudio();
+    if (!audio || volume < 0.02 || !this.claimVoice()) return;
+    const { ctx, out, noise } = audio;
+    const now = ctx.currentTime;
+    if (kind === 'granada') {
+      this.playTone(ctx, out, now, 130, 28, 0.5, 'sine', 0.9 * volume, false);
+      this.playNoise(ctx, out, noise, now, 'lowpass', 1500, 0.6, 0.3, 0.8 * volume, false);
+      this.playNoise(ctx, out, noise, now + 0.06, 'lowpass', 340, 0.6, 0.85, 0.6 * volume, false);
+      this.playNoise(ctx, out, noise, now + 0.38, 'bandpass', 2600, 1.4, 0.35, 0.09 * volume, true); // tierra que cae
+    } else {
+      this.playNoise(ctx, out, noise, now, 'highpass', 2400, 0.7, 0.12, 0.6 * volume, false);
+      this.playTone(ctx, out, now, 3100, 2900, 0.7, 'sine', 0.05 * volume, true);
+    }
+  }
+
+  /** Bala que pasa cerca */
+  public whizz(): void {
+    const audio = this.ensureAudio();
+    if (!audio || !this.claimVoice()) return;
+    this.playNoise(audio.ctx, audio.out, audio.noise, audio.ctx.currentTime, 'bandpass', 3400, 5, 0.09, 0.16, true);
+  }
+
   public reload(id: WeaponId): void {
     const audio = this.ensureAudio();
     if (!audio || !this.claimVoice()) return;

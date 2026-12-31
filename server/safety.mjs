@@ -3,6 +3,9 @@ const JERSEYS = ['celeste10', 'rojinegro', 'azulgrana', 'blanca', 'marino', 'ama
 const HAIRS = ['fade', 'taper', 'curly', 'blonde', 'bangs', 'cap', 'long_wavy', 'ponytail', 'pigtails'];
 const BLOCKED = ['puta', 'puto', 'verga', 'mierda', 'marica', 'maricon', 'pendej', 'cabron', 'culo', 'pene', 'vagina', 'sexo', 'porno', 'nazi', 'fuck', 'shit', 'bitch', 'dick', 'concha', 'chucha', 'hijueput', 'malpari'];
 
+/** Id de arma o bomba: el celular que no lo conoce lo ignora */
+export const safeId = (v) => (typeof v === 'string' && /^[a-z][a-z0-9_]{1,23}$/.test(v) && !(v in {}) ? v : '');
+
 const oneOf = (v, list, def) => (list.includes(v) ? v : def);
 const hex = (v, def) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : def);
 export const num = (v, min, max, def = 0) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : def);
@@ -32,7 +35,10 @@ export function safeAppearance(a) {
   };
 }
 
-const LABELS = ['Salida del Callejón Chambers', 'La 20 y Chambers', 'La 19 y Chambers', 'Cancha del Barrio'];
+const LABELS = [
+  'Salida del Callejón Chambers', 'La 20 y Chambers', 'La 19 y Jaime Puig Arosemena', 'Patio de la Cuadra',
+  'La 19 y Chambers', 'Cancha del Barrio', // mapa anterior: así el mismo servidor atiende las dos versiones
+];
 const EVENTS = new Set(['desplegó su dron educativo', 'completó todas las misiones del barrio', ...LABELS.map((l) => `completó ${l}`)]);
 /** Solo pasan los avisos que genera el propio juego; nunca texto escrito por alguien. */
 export const safeEvent = (t) => (EVENTS.has(t) ? t : null);

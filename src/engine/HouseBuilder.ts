@@ -30,6 +30,8 @@ export interface House {
   /** Portal delantero: jaula de rejas, cerca con muro o cerca de madera */
   porch?: 'cage' | 'fence' | 'picket';
   pc?: string;
+  /** Cerca con reja blanca en vez de negra */
+  white?: boolean;
   /** Vuelo del piso alto sobre la vereda, en metros */
   over?: number;
   balcony?: boolean;
@@ -42,7 +44,7 @@ export interface House {
   awning?: string;
   /** Zócalo de color, o 'stone' */
   base?: string;
-  roof?: 'zinc' | 'slab' | 'rebar' | 'tile';
+  roof?: 'zinc' | 'slab' | 'rebar' | 'tile' | 'none';
   /** Lado que da a otra calle: -1 izquierda, 1 derecha (vista desde dentro) */
   corner?: -1 | 1;
   d?: number;
@@ -69,7 +71,7 @@ export class BarrioKit {
   public readonly batch = new MeshBatch();
   public readonly colliders: BoxCollider[] = [];
   public readonly surfaces: WalkableSurface[] = [];
-  public readonly minimap: Array<{ x: number; z: number; w: number; d: number; color: string }> = [];
+  public readonly minimap: Array<{ x: number; z: number; w: number; d: number; rot: number }> = [];
   public readonly roofLoot: Array<{ x: number; y: number; z: number }> = [];
 
   private readonly tinted = (map: THREE.Texture | null, extra: THREE.MeshLambertMaterialParameters = {}) => {
@@ -116,18 +118,49 @@ export class BarrioKit {
     return { minX: Math.min(ax, bx), maxX: Math.max(ax, bx), minZ: Math.min(az, bz), maxZ: Math.max(az, bz) };
   }
 
+  /**
+   * El motor solo choca con cajas alineadas a los ejes. Una pieza en diagonal (las casas del
+   * callejón) se corta en franjas angostas, así la pared que se ve es la pared que frena.
+   */
+  private cells(x0: number, x1: number, z0: number, z1: number): Array<ReturnType<BarrioKit['rect']>> {
+    const c = Math.cos(this.rot);
+    const s = Math.sin(this.rot);
+    if (Math.abs(c * s) < 1e-3) return [this.rect(x0, x1, z0, z1)];
+    const pts = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => [this.ox + x * c + z * s, this.oz - x * s + z * c]);
+    const xs = pts.map((p) => p[0]);
+    const min = Math.min(...xs);
+    const n = Math.ceil((Math.max(...xs) - min) / 0.9);
+    const step = (Math.max(...xs) - min) / n;
+    return Array.from({ length: n }, (_, i) => {
+      const x = min + step * (i + 0.5);
+      const cut: number[] = [];
+      pts.forEach((a, k) => {
+        const b = pts[(k + 1) % 4];
+        if ((a[0] <= x) !== (b[0] <= x)) cut.push(a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]));
+      });
+      return { minX: x - step / 2, maxX: x + step / 2, minZ: Math.min(...cut), maxZ: Math.max(...cut) };
+    });
+  }
+
   public solid(x0: number, x1: number, z0: number, z1: number, maxY: number, tag: string, minY = 0): void {
-    this.colliders.push({ ...this.rect(x0, x1, z0, z1), minY, maxY, tag });
+    for (const r of this.cells(x0, x1, z0, z1)) this.colliders.push({ ...r, minY, maxY, tag });
   }
 
   public walk(x0: number, x1: number, z0: number, z1: number, y: number): void {
-    this.surfaces.push({ ...this.rect(x0, x1, z0, z1), y });
+    for (const r of this.cells(x0, x1, z0, z1)) this.surfaces.push({ ...r, y });
   }
 
   public sign(text: string, x: number, y: number, z: number, w: number, h: number, ry = 0, bothSides = false): void {
     const c = this.signCells.get(text)!;
     this.batch.decal(this.signs, c, x, y, z, w, h, ry);
     if (bothSides) this.batch.decal(this.signs, c, x, y, z, w, h, ry + Math.PI);
+  }
+
+  /** Anota una casa en el minimapa (x, z locales; w a lo largo de la fachada) */
+  public mark(x: number, z: number, w: number, d: number): void {
+    const c = Math.cos(this.rot);
+    const s = Math.sin(this.rot);
+    this.minimap.push({ x: this.ox + x * c + z * s, z: this.oz - x * s + z * c, w, d, rot: this.rot });
   }
 
   /** Reparte los huecos de una pared entre x0 y x1 (locales a la cara) */
@@ -140,9 +173,9 @@ export class BarrioKit {
   }
 
   /** (x, z) es el centro de la fachada sobre la línea de fábrica. */
-  public house(h: House, x: number, z: number, face: Facing, lotDepth: number): void {
+  public house(h: House, x: number, z: number, face: Facing | number, lotDepth: number): void {
     const b = this.batch;
-    this.at(x, z, ANGLE[face]);
+    this.at(x, z, typeof face === 'number' ? face : ANGLE[face]);
     const D = h.d ?? lotDepth;
     const w = h.w;
     const H = h.f * FLOOR_H;
@@ -164,7 +197,7 @@ export class BarrioKit {
       if (k > 0) b.box(this.plain, '#a39f95', 0, k * FLOOR_H, fz - depth / 2 + 0.05, w + 0.06, 0.2, depth + 0.1);
       const pattern = k ? h.u ?? 'ww' : h.g;
       this.openings(pattern, w, k * FLOOR_H, (c, lx, ly, dw, dh) => b.decal(this.atlas, c, lx, ly, fz + 0.1, dw, dh));
-      if (h.corner) {
+      if (h.corner && depth > 4) {
         const side = k ? 'w-w' : '-w-w';
         this.openings(side, depth, k * FLOOR_H, (c, lx, ly, dw, dh) =>
           b.decal(this.atlas, c, h.corner! * (w / 2 + 0.09), ly, fz - depth / 2 + lx, dw, dh, (h.corner! * Math.PI) / 2));
@@ -183,20 +216,22 @@ export class BarrioKit {
     }
 
     this.solid(-w / 2, w / 2, -D, front, H, 'building');
-    const r = this.rect(-w / 2, w / 2, -D, front);
-    this.minimap.push({
-      x: (r.minX + r.maxX) / 2, z: (r.minZ + r.maxZ) / 2, w: r.maxX - r.minX, d: r.maxZ - r.minZ,
-      color: h.c === 'block' ? '#94918a' : h.c,
-    });
+    this.mark(0, (front - D) / 2, w, front + D);
 
     const topFront = front + (h.f > 1 ? h.over ?? 0 : 0);
     const topDepth = D + topFront;
     const cz = topFront - topDepth / 2;
     if (roofType === 'zinc' || roofType === 'tile') {
-      const tint = roofType === 'tile' ? '#b4563c' : ['#ffffff', '#c3d0c6', '#d8cfc4', '#b9c2c6'][Math.round(Math.abs(x * 3 + z)) % 4];
-      b.box(roofType === 'tile' ? this.plain : this.zinc, tint, 0, H + 0.28, cz + 0.35, w + 0.24, 0.1, topDepth + 0.9, { tile: 2.4, rx: -0.045, shadow: true });
+      const tint = roofType === 'tile' ? '#b4563c' : ['#ffffff', '#c3d0c6', '#c79c83', '#b9c2c6'][Math.round(Math.abs(x * 3 + z)) % 4];
+      b.box(roofType === 'tile' ? this.plain : this.zinc, tint, 0, H + 0.2, cz + 0.35, w + 0.24, 0.1, topDepth + 0.9, { tile: 2.4, rx: -0.022, shadow: true });
+      // El alero se ve desde la calle: necesita revés (las piezas no dibujan su cara de abajo)
+      b.box(this.zinc, '#77797a', 0, H + 0.18, cz + 0.35, w + 0.24, 0.02, topDepth + 0.9, { tile: 2.4, rx: Math.PI - 0.022 });
       b.box(this.plain, '#5e5a52', 0, H + 0.02, cz, w, 0.12, topDepth);
       this.walk(-w / 2, w / 2, -D, front, H + 0.4);
+    } else if (roofType === 'none') {
+      // Solo un cerramiento: muro con puerta o portón y patio detrás
+      b.box(this.plain, '#a8a398', 0, H - 0.02, cz, w, 0.12, topDepth);
+      this.walk(-w / 2, w / 2, -D, front, H);
     } else {
       b.box(this.sidewalk, '#d6d2c8', 0, H + 0.06, cz, w + 0.1, 0.14, topDepth + 0.1, { tile: 2 });
       this.walk(-w / 2, w / 2, -D, front, H + 0.13);
@@ -248,7 +283,7 @@ export class BarrioKit {
     const n = Math.max(2, Math.round(w / 2.6));
     for (let i = 0; i < n; i++) {
       const lx = w * ((i + 0.5) / n - 0.5);
-      b.decal(this.atlas, cage ? FACADE.cage : FACADE.gateDark, lx, (low + top) / 2, 0, w / n, top - low);
+      b.decal(this.atlas, cage || h.white ? FACADE.cage : FACADE.gateDark, lx, (low + top) / 2, 0, w / n, top - low);
       if (!cage) b.box(wall, color, w * (i / n - 0.5) + 0.14, top / 2, -0.08, 0.28, top, 0.24, { tile: 2.6 });
     }
     for (const s of [-1, 1]) {

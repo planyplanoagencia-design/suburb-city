@@ -6,11 +6,15 @@ import {
   HairStyleId,
   JerseyId,
   PackStyleId,
+  ThrowableType,
   WeaponDef,
   WeaponId,
 } from '../types/game';
 
-export const MAP_HALF_SIZE = 96;
+export const MAP_HALF_SIZE = 86;
+/** Ruta del avión [x, z]: pasa sobre el callejón y la zona A, la de tu equipo */
+export const PLANE_FROM: [number, number] = [-84, -14];
+export const PLANE_TO: [number, number] = [60, -50];
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   m4_suburbio: {
@@ -25,6 +29,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.014,
     range: 78,
     adsFov: 44,
+    reloadTime: 1.7,
+    falloff: 38,
     recoil: 0.018,
     color: '#38bdf8',
   },
@@ -40,6 +46,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.022,
     range: 82,
     adsFov: 44,
+    reloadTime: 2.1,
+    falloff: 42,
     recoil: 0.028,
     color: '#f97316',
   },
@@ -55,6 +63,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: 0.026,
     range: 52,
     adsFov: 50,
+    reloadTime: 1.5,
+    falloff: 16,
     recoil: 0.014,
     color: '#facc15',
   },
@@ -62,14 +72,16 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'm1887_20',
     name: 'M1887-La20',
     category: 'SG',
-    damage: 17,
+    damage: 19,
     headshotDamage: 32,
     fireRate: 0.58,
     magSize: 6,
     pellets: 5,
-    spread: 0.068,
+    spread: 0.088,
     range: 34,
     adsFov: 54,
+    reloadTime: 2.3,
+    falloff: 9,
     recoil: 0.045,
     color: '#ef4444',
   },
@@ -77,18 +89,38 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'awm_estero',
     name: 'AWM-Estero',
     category: 'SR',
-    damage: 78,
-    headshotDamage: 150,
-    fireRate: 0.95,
+    damage: 88,
+    headshotDamage: 190,
+    fireRate: 1.25,
     magSize: 5,
     pellets: 1,
-    spread: 0.002,
-    range: 130,
-    adsFov: 24,
+    spread: 0.075,
+    range: 170,
+    adsFov: 40,
+    scopeFovs: [18.1, 9.1],
+    reloadTime: 2.6,
+    falloff: 170,
     recoil: 0.055,
     color: '#22c55e',
   },
 };
+
+export const THROWABLES: Record<ThrowableType, { icon: string; name: string; max: number }> = {
+  granada: { icon: '💣', name: 'Granada', max: 4 },
+  cegadora: { icon: '🔆', name: 'Cegadora', max: 3 },
+  humo: { icon: '💨', name: 'Humo', max: 4 },
+  globo: { icon: '🎈', name: 'Globo de agua', max: 6 },
+  pintura: { icon: '🎨', name: 'Bomba de pintura', max: 4 },
+};
+export const THROWABLE_ORDER: readonly ThrowableType[] = ['granada', 'cegadora', 'humo', 'globo', 'pintura'];
+
+/** Chalecos por nivel: resistencia y parte del daño que absorben */
+export const ARMOR = [
+  { name: 'Sin chaleco', max: 0, absorb: 0, color: '#64748b' },
+  { name: 'Chaleco Nv.1', max: 50, absorb: 0.45, color: '#38bdf8' },
+  { name: 'Chaleco Nv.2', max: 75, absorb: 0.58, color: '#a855f7' },
+  { name: 'Chaleco Nv.3', max: 100, absorb: 0.7, color: '#facc15' },
+] as const;
 
 export const BOT_PROFILES: CharacterAppearance[] = [
   { name: 'Santi_20', jersey: 'celeste10', hair: 'fade', build: 'normal', glasses: 'none', skin: '#d6a17c', pants: '#eab308', shoes: '#111827', pack: 'drone_pack' },
@@ -122,7 +154,7 @@ export const JERSEY_OPTIONS: SwatchOption<JerseyId>[] = [
   { id: 'vino', label: 'Vino Urbana', color: '#9f1239', accent: '#fda4af' },
   { id: 'fucsia', label: 'Fucsia Deportiva', color: '#ec4899', accent: '#f8fafc' },
   { id: 'lila', label: 'Lila Barrio', color: '#a855f7', accent: '#f5d0fe' },
-  { id: 'tactico', label: 'Chaleco Táctico', color: '#3f5a36', accent: '#1f2937' },
+  { id: 'tactico', label: 'Arquero', color: '#a3e635', accent: '#14532d' },
 ];
 
 export const HAIR_OPTIONS: SwatchOption<HairStyleId>[] = [
@@ -206,7 +238,8 @@ export interface CharacterPreset {
 }
 
 export const DEFAULT_APPEARANCE: CharacterAppearance = {
-  name: 'Jugador_20',
+  /** Un número por celular: quien no cambia su apodo también se distingue en la sala */
+  name: `Jugador_${1000 + Math.floor(Math.random() * 9000)}`,
   jersey: 'azulgrana',
   hair: 'bangs',
   hairColor: '#18181b',
@@ -320,3 +353,4 @@ export const BARRIO_PRESETS: CharacterPreset[] = [
 
 export const STORAGE_KEY_APPEARANCE = 'suburb_city_appearance_v1';
 export const STORAGE_KEY_WARDROBE = 'suburb_city_wardrobe_v1';
+export const STORAGE_KEY_DIFFICULTY = 'suburb_city_difficulty_v1';

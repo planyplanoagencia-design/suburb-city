@@ -8,7 +8,8 @@
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
-    "server": "node server/index.mjs"
+    "server": "node server/index.mjs",
+    "publicar-servidor": "npx --yes wrangler@4 deploy -c server/wrangler.toml"
   },
   "dependencies": {
     "@netlify/blobs": "^8.1.0",

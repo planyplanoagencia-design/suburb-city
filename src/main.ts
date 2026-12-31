@@ -40,6 +40,11 @@ const net = new MultiplayerClient({
   onPlayersChanged(players) {
     engine.syncRemotePlayers(players);
   },
+  onRoomReply(reply) {
+    lobby.onRoomReply(reply);
+    // Entró a jugar y la sala ya no lo admite: la partida sigue con bots
+    if (reply.type === 'room_error' && engine.isRunning) hud.showToast('No se pudo entrar a la sala • Sigues con bots', 4);
+  },
   onMissionEvent(senderName, text) {
     hud.showToast(`${senderName} ${text}`, 2.6);
   },
@@ -57,6 +62,6 @@ lobby = new LobbyUI((settings) => {
   lastSettings = settings;
   lobby.hide();
   engine.startMatch(settings);
-});
+}, net);
 
 net.connect();

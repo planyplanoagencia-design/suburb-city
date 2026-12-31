@@ -1,13 +1,12 @@
 // Partida compartida: el servidor guarda la vida de los rivales, los objetivos y el puntaje del equipo.
 // Todos los jugadores humanos son del mismo equipo: nadie puede hacer daño a otro niño.
-import { num } from './safety.mjs';
+import { num, safeId } from './safety.mjs';
 
 const BOTS = 11;
 const ALLIES = 3;
 const OBJECTIVES = 4;
-const WEAPONS = ['m4_suburbio', 'ak_chambers', 'mp40_barrio', 'm1887_20', 'awm_estero'];
 const LOOT = 80;
-const VEHICLES = 4;
+const VEHICLES = 5;
 const MAX_WALLS = 40;
 const WALL_HP = 220;
 const HOST_TIMEOUT_MS = 2500;
@@ -16,8 +15,12 @@ const int = (v, max) => (Number.isInteger(v) && v >= 0 && v < max ? v : -1);
 const vec = (v) =>
   Array.isArray(v) && v.length === 3 ? [num(v[0], -200, 200), num(v[1], -5, 120), num(v[2], -200, 200)] : null;
 
-export function newMatch() {
+const DIFFICULTIES = ['facil', 'dificil', 'leyenda'];
+
+/** La dificultad la elige quien abre la partida; los que entran después juegan con esa */
+export function newMatch(difficulty) {
   return {
+    difficulty: DIFFICULTIES.includes(difficulty) ? difficulty : 'dificil',
     startedAt: Date.now(),
     hp: Array(BOTS).fill(100),
     objectives: new Set(),
@@ -35,6 +38,7 @@ export const matchOver = (m) => !enemiesLeft(m);
 
 export const matchState = (m) => ({
   type: 'match',
+  difficulty: m.difficulty,
   elapsed: (Date.now() - m.startedAt) / 1000,
   hp: m.hp.map((h) => Math.ceil(h)),
   objectives: [...m.objectives],
@@ -45,12 +49,13 @@ export const matchState = (m) => ({
   walls: [...m.walls].map(([wid, w]) => ({ id: wid, p: w.p, yaw: w.yaw, hp: w.hp })),
 });
 
-/** Al salir un jugador, su vehículo queda libre donde lo dejó */
+/** Al salir un jugador, su vehículo (o su puesto de copiloto) queda libre donde lo dejó */
 export function releaseVehicles(m, id) {
   const freed = [];
   m.vehicles.forEach((v, i) => {
-    if (v?.by !== id) return;
-    v.by = '';
+    if (v?.by !== id && v?.co !== id) return;
+    if (v.by === id) v.by = '';
+    v.co = '';
     freed.push({ type: 'veh', i, ...v });
   });
   return freed;
@@ -82,8 +87,9 @@ export function handleMatch(m, msg, id, name) {
     case 'bots': {
       if (!isHost || !Array.isArray(msg.b) || msg.b.length > BOTS) return null;
       m.hostSeen = Date.now();
+      const l = (Array.isArray(msg.l) ? msg.l : []).slice(0, 4).map((r) => [...Array(7)].map((_, i) => num(r?.[i], -200, 200)));
       const b = msg.b.map((r) => [num(r?.[0], -100, 100), num(r?.[1], 0, 20), num(r?.[2], -100, 100), num(r?.[3], -10, 10)]);
-      return { others: { type: 'bots', b } };
+      return { others: l.length ? { type: 'bots', b, l } : { type: 'bots', b } };
     }
     case 'bot_shot': {
       const i = int(msg.i, BOTS);
@@ -91,13 +97,22 @@ export function handleMatch(m, msg, id, name) {
       const t = vec(msg.t);
       if (!isHost || i < 0 || !f || !t) return null;
       const to = typeof msg.to === 'string' ? msg.to.slice(0, 40) : '';
-      return { others: { type: 'bot_shot', i, f, t, to, hit: Boolean(msg.hit) } };
+      return { others: { type: 'bot_shot', i, f, t, to, hit: Boolean(msg.hit), d: Math.round(num(msg.d, 0, 60, 7)), h: Boolean(msg.h) } };
     }
     case 'shot': {
       const f = vec(msg.f);
       const t = vec(msg.t);
-      if (!f || !t || !WEAPONS.includes(msg.w)) return null;
+      if (!f || !t || !safeId(msg.w)) return null;
       return { others: { type: 'shot', id, f, t, w: msg.w } };
+    }
+    case 'throw': {
+      const p = vec(msg.p);
+      const k = safeId(msg.k);
+      const bot = Boolean(msg.bot);
+      const t = vec(msg.t);
+      if (!p || !k || (bot && (!isHost || !t))) return null;
+      if (bot) return { others: { type: 'throw', id: '', bot, k, p, t } };
+      return { others: { type: 'throw', id, k, p, yaw: num(msg.yaw, -1000, 1000), pitch: num(msg.pitch, -2, 2) } };
     }
     case 'hit': {
       const i = int(msg.i, BOTS);
@@ -112,7 +127,7 @@ export function handleMatch(m, msg, id, name) {
         all: {
           type: 'bot_hp', i, hp: Math.ceil(m.hp[i]), score: m.score,
           by: auto ? '' : id, name: auto ? '' : name, head: Boolean(msg.head),
-          w: WEAPONS.includes(msg.w) ? msg.w : '',
+          w: safeId(msg.w),
         },
       };
     }
@@ -155,9 +170,20 @@ export function handleMatch(m, msg, id, name) {
       const v = {
         x: num(msg.x, -100, 100), y: num(msg.y, 0, 5), z: num(msg.z, -100, 100),
         r: num(msg.r, -1000, 1000), by: msg.on ? id : '',
+        co: msg.on ? cur?.co ?? '' : '', // si el chofer se baja, el copiloto también
+        bk: msg.on && msg.bk ? 1 : 0,
       };
       m.vehicles[i] = v;
       return { others: { type: 'veh', i, ...v } };
+    }
+    case 'seat': {
+      // Puesto de atrás: uno por vehículo, y solo mientras alguien lo maneja
+      const i = int(msg.i, VEHICLES);
+      const v = i < 0 ? null : m.vehicles[i];
+      if (!v) return null;
+      if (msg.on ? !v.by || v.by === id || v.co : v.co !== id) return null;
+      v.co = msg.on ? id : '';
+      return { all: { type: 'veh', i, ...v } };
     }
     default:
       return null;

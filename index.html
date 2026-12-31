@@ -12,201 +12,137 @@
     <title>SUBURB CITY — La 20 y Chambers</title>
   </head>
   <body>
+    <svg class="icons">
+      <symbol id="i-fire" viewBox="0 0 24 24"><path d="M8 21h8v-9c0-4-2-7-4-9-2 2-4 5-4 9zM8 17h8" /></symbol>
+      <symbol id="i-aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" /><path d="M12 2v7M12 15v7M2 12h7M15 12h7" /></symbol>
+      <symbol id="i-jump" viewBox="0 0 24 24"><path d="M12 17V4M6 10l6-6 6 6M5 21h14" /></symbol>
+      <symbol id="i-crouch" viewBox="0 0 24 24"><circle cx="14" cy="4.5" r="2.2" /><path d="M13 8l-5 5 6 2-1 6M8 13l-3 5M13 9l5 3" /></symbol>
+      <symbol id="i-reload" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.6-5.7M17.5 2v5h-5" /></symbol>
+      <symbol id="i-dash" viewBox="0 0 24 24"><path d="M13 2L5 13h6l-1 9 9-12h-7z" fill="currentColor" /></symbol>
+      <symbol id="i-gloo" viewBox="0 0 24 24"><path d="M3 5h18v15H3zM3 10h18M3 15h18M12 5v5M8 10v5M16 10v5M12 15v5" /></symbol>
+      <symbol id="i-lean" viewBox="0 0 24 24"><path d="M15 21v-9L7 4M7 11V4h7" /></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 9h15l-4-4M20 15H5l4 4" /></symbol>
+    </svg>
     <div id="app">
       <!-- Lienzo 3D principal -->
       <canvas id="game-canvas"></canvas>
 
-      <!-- Pantalla de Lobby y Creador de Personaje -->
-      <div id="lobby-screen" class="overlay-screen no-online">
-        <div class="lobby-layout">
-          <div class="lobby-header">
-            <div class="brand-badge">
-              <span class="brand-tag">GUAYAQUIL • SUBURBIO</span>
-              <h1>SUBURB <span>CITY</span></h1>
-              <p class="brand-sub">Sector Calle 20 y Chambers</p>
-            </div>
-            <div class="header-right-tools">
-              <button id="btn-open-stats" class="stats-open-btn" type="button">📊 Pruebas</button>
-              <div id="net-status-pill" class="status-pill offline">
-                <span class="dot"></span>
-                <span id="net-status-text">Juegas con bots</span>
-              </div>
-            </div>
-          </div>
+      <!-- Menú de inicio: el personaje al centro, elegir a la izquierda, jugar a la derecha -->
+      <div id="lobby-screen" class="no-online">
+        <div class="lb-sky"></div>
+        <canvas id="avatar-preview-canvas"></canvas>
 
-          <div class="lobby-main">
-            <!-- Escenario 3D Profesional estilo Free Fire / Brawl Stars -->
-            <div class="preview-panel">
-              <div class="stage-top-tools">
-                <span class="preview-stage-hint">360° • Arrastra para girar</span>
-                <div class="stage-tool-btns">
-                  <button id="btn-cam-reset" class="stage-icon-btn" type="button" title="Centrar cámara">⟲</button>
-                  <button id="btn-clear-view" class="stage-icon-btn" type="button" title="Vista limpia">👁️</button>
-                </div>
-              </div>
-              <canvas id="avatar-preview-canvas"></canvas>
-              <div class="emote-bar">
-                <button class="emote-btn" data-emote="wave" type="button">👋 Saludo</button>
-                <button class="emote-btn" data-emote="booyah" type="button">🏆 Booyah</button>
-                <button class="emote-btn" data-emote="tactical" type="button">🎯 Táctico</button>
-                <button class="emote-btn" data-emote="dance" type="button">🕺 Baile</button>
-              </div>
-              <div class="preview-name-plate">
-                <span id="preview-player-name">Jugador_20</span>
-                <span id="preview-mode-badge" class="mode-chip">EQUIPO</span>
-              </div>
-            </div>
+        <header class="lb-top">
+          <h1>SUBURB <span>CITY</span></h1>
+          <div id="net-status-pill" class="status-pill offline"><span class="dot"></span><span id="net-status-text">Juegas con bots</span></div>
+          <button id="btn-settings" class="lb-icon" type="button" aria-label="Ajustes">⚙</button>
+        </header>
 
-            <!-- Panel de creación profesional con Pestañas, Rostros, Armario y Armas -->
-            <div class="creator-panel">
-              <div class="panel-section name-wardrobe-row">
-                <div class="name-col">
-                  <label class="field-label" for="player-name-input">1. NOMBRE DEL PERSONAJE</label>
-                  <input
-                    id="player-name-input"
-                    type="text"
-                    maxlength="16"
-                    placeholder="Ej: Santi_20, Mateo_GYE..."
-                    autocomplete="off"
-                  />
-                </div>
-                <div class="wardrobe-col">
-                  <span class="field-label">ARMARIO (3 SLOTS)</span>
-                  <div class="wardrobe-actions">
-                    <div id="wardrobe-slots" class="wardrobe-slots"></div>
-                    <button id="btn-randomize" class="random-btn" type="button" title="Crear estilo aleatorio">🎲 Sorpréndeme</button>
-                  </div>
-                </div>
-              </div>
+        <nav class="lb-nav">
+          <button class="creator-tab-btn" data-tab="face" type="button"><b>🙂</b>Rostro</button>
+          <button class="creator-tab-btn" data-tab="outfit" type="button"><b>👕</b>Ropa</button>
+          <button class="creator-tab-btn" data-tab="gear" type="button"><b>🎒</b>Mochila</button>
+          <button class="creator-tab-btn" data-tab="weapons" type="button"><b>🎯</b>Armas</button>
+        </nav>
 
-              <div class="panel-section studio-customizer">
-                <div class="creator-header-row">
-                  <div class="creator-tabs" role="tablist">
-                    <button class="creator-tab-btn" data-tab="face" type="button">🧑 Rostro</button>
-                    <button class="creator-tab-btn active" data-tab="outfit" type="button">👕 Outfit</button>
-                    <button class="creator-tab-btn" data-tab="gear" type="button">🎒 Equipo</button>
-                    <button class="creator-tab-btn" data-tab="weapons" type="button">🔫 Armas</button>
-                  </div>
-                  <div id="preset-chips-row" class="preset-chips"></div>
-                </div>
-
-                <!-- Pestaña 1: Rostro (Zoom automático a la cara!) -->
-                <div class="creator-tab-pane hidden" data-pane="face">
-                  <div class="customizer-grid">
-                    <div class="custom-group">
-                      <span>Expresión facial</span>
-                      <div id="face-options" class="swatch-row"></div>
-                    </div>
-                    <div class="custom-group">
-                      <span>Lentes</span>
-                      <div id="glasses-options" class="swatch-row"></div>
-                    </div>
-                    <div class="custom-group full-span">
-                      <span>Peinado / Cabello</span>
-                      <div id="hair-options" class="swatch-row"></div>
-                    </div>
-                    <div class="custom-group">
-                      <span>Color de cabello</span>
-                      <div id="hair-color-options" class="swatch-row"></div>
-                    </div>
-                    <div class="custom-group">
-                      <span>Tono de piel</span>
-                      <div id="skin-options" class="swatch-row"></div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Pestaña 2: Outfit del Barrio -->
-                <div class="creator-tab-pane" data-pane="outfit">
-                  <div class="customizer-grid">
-                    <div class="custom-group full-span">
-                      <span>Camiseta del Barrio (11 estilos)</span>
-                      <div id="jersey-options" class="swatch-row"></div>
-                    </div>
-                    <div class="custom-group">
-                      <span>Pantalón / Short</span>
-                      <div id="pants-options" class="swatch-row"></div>
-                    </div>
-                    <div class="custom-group">
-                      <span>Zapatos deportivos</span>
-                      <div id="shoes-options" class="swatch-row"></div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Pestaña 3: Equipo (Gira automáticamente a la espalda!) -->
-                <div class="creator-tab-pane hidden" data-pane="gear">
-                  <div class="customizer-grid">
-                    <div class="custom-group full-span">
-                      <span>Mochila (vista trasera automática)</span>
-                      <div id="pack-options" class="swatch-row"></div>
-                    </div>
-                    <div class="custom-group full-span">
-                      <span>Estatura / Complexión</span>
-                      <div id="build-options" class="swatch-row"></div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Pestaña 4: Arsenal 3D interactivo con sonido real -->
-                <div class="creator-tab-pane hidden" data-pane="weapons">
-                  <div id="weapon-preview-list" class="weapon-preview-list"></div>
-                  <div class="weapon-preview-footer">
-                    <div id="weapon-preview-stats" class="weapon-preview-stats"></div>
-                    <button id="btn-test-weapon" class="test-weapon-btn" type="button">🔊 Probar Disparo</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="panel-section">
-                <div class="field-label">3. MODO DE JUEGO</div>
-                <div class="mode-toggle-row">
-                  <button id="btn-mode-squad" class="mode-btn active" type="button">
-                    <strong>EQUIPO (ESCUADRA)</strong>
-                    <small>Con 3 compañeros</small>
-                  </button>
-                  <button id="btn-mode-solo" class="mode-btn" type="button">
-                    <strong>SOLO</strong>
-                    <small>Misión individual</small>
-                  </button>
-                </div>
-
-                <div class="room-row">
-                  <div class="room-field room-code-field">
-                    <label for="room-code-input">Código de sala</label>
-                    <input id="room-code-input" type="text" maxlength="12" value="BARRIO-20" />
-                  </div>
-                  <div class="room-field">
-                    <label for="sens-select">Sensibilidad táctil</label>
-                    <select id="sens-select">
-                      <option value="0.7">Baja</option>
-                      <option value="1" selected>Media</option>
-                      <option value="1.4">Alta</option>
-                      <option value="1.8">Muy alta</option>
-                    </select>
-                  </div>
-                  <div class="room-field">
-                    <label for="quality-select">Gráficos (Celular)</label>
-                    <select id="quality-select">
-                      <option value="low" selected>Ligero (Celular Básico)</option>
-                      <option value="medium">Equilibrado</option>
-                      <option value="high">Alto (PC / Gama Alta)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <button id="btn-start-match" class="start-btn" type="button">
-                JUGAR EN LA 20 Y CHAMBERS ▶
-              </button>
-              <p class="controls-mini-hint">
-                PC: WASD mover • Mouse/←→ 360° • Clic Izq/F disparar • Clic Der Mira • G Pared Gloo • 1/2 Arma • E recoger/vehículo • R recargar • Q dron
-                <br />
-                Celular (Horizontal): Joystick flotante + Auto-Correr + Disparo Drag-to-Aim + Pared Gloo
-              </p>
-            </div>
+        <div class="lb-hero">
+          <label class="lb-name"><input id="player-name-input" type="text" maxlength="16" placeholder="Tu apodo" autocomplete="off" aria-label="Tu apodo" /><span>✎</span></label>
+          <div class="emote-bar">
+            <button class="emote-btn" data-emote="wave" type="button" aria-label="Saludo">👋</button>
+            <button class="emote-btn" data-emote="booyah" type="button" aria-label="Victoria">🏆</button>
+            <button class="emote-btn" data-emote="dance" type="button" aria-label="Baile">🕺</button>
           </div>
         </div>
+
+        <!-- Jugar -->
+        <section id="lb-play" class="lb-card">
+          <h2>Modo</h2>
+          <div class="lb-modes">
+            <button id="btn-mode-squad" class="mode-btn active" type="button"><strong>EQUIPO</strong><small>Con 3 aliados</small></button>
+            <button id="btn-mode-solo" class="mode-btn" type="button"><strong>SOLO</strong><small>Tú contra todos</small></button>
+          </div>
+          <h2>Dificultad</h2>
+          <div class="lb-diff">
+            <button type="button" data-diff="facil">Fácil</button><button type="button" data-diff="dificil">Difícil</button><button type="button" data-diff="leyenda">Leyenda</button>
+          </div>
+          <p id="diff-note"></p>
+          <div id="room-panel"></div>
+          <button id="btn-start-match" class="start-btn" type="button">JUGAR</button>
+        </section>
+
+        <!-- Vestuario: aparece en lugar de Jugar al tocar una pestaña -->
+        <section id="lb-closet" class="lb-card hidden">
+          <div class="lb-scroll">
+            <div class="creator-tab-pane hidden" data-pane="face">
+              <div class="customizer-grid">
+                <div class="custom-group">
+                  <span>Expresión facial</span>
+                  <div id="face-options" class="swatch-row"></div>
+                </div>
+                <div class="custom-group">
+                  <span>Lentes</span>
+                  <div id="glasses-options" class="swatch-row"></div>
+                </div>
+                <div class="custom-group full-span">
+                  <span>Peinado / Cabello</span>
+                  <div id="hair-options" class="swatch-row"></div>
+                </div>
+                <div class="custom-group">
+                  <span>Color de cabello</span>
+                  <div id="hair-color-options" class="swatch-row"></div>
+                </div>
+                <div class="custom-group">
+                  <span>Tono de piel</span>
+                  <div id="skin-options" class="swatch-row"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="creator-tab-pane" data-pane="outfit">
+              <div id="preset-chips-row" class="preset-chips"></div>
+              <div class="customizer-grid">
+                <div class="custom-group full-span">
+                  <span>Camiseta del Barrio</span>
+                  <div id="jersey-options" class="swatch-row"></div>
+                </div>
+                <div class="custom-group">
+                  <span>Pantalón / Short</span>
+                  <div id="pants-options" class="swatch-row"></div>
+                </div>
+                <div class="custom-group">
+                  <span>Zapatos deportivos</span>
+                  <div id="shoes-options" class="swatch-row"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="creator-tab-pane hidden" data-pane="gear">
+              <div class="customizer-grid">
+                <div class="custom-group full-span">
+                  <span>Mochila</span>
+                  <div id="pack-options" class="swatch-row"></div>
+                </div>
+                <div class="custom-group full-span">
+                  <span>Estatura / Complexión</span>
+                  <div id="build-options" class="swatch-row"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="creator-tab-pane hidden" data-pane="weapons">
+              <div id="weapon-preview-list" class="weapon-preview-list"></div>
+              <div class="weapon-preview-footer">
+                <div id="weapon-preview-stats" class="weapon-preview-stats"></div>
+                <button id="btn-test-weapon" class="test-weapon-btn" type="button">🔊 Probar Disparo</button>
+              </div>
+            </div>
+          </div>
+          <div class="lb-foot">
+            <div id="wardrobe-slots" class="wardrobe-slots"></div>
+            <button id="btn-randomize" class="random-btn" type="button" aria-label="Estilo al azar">🎲</button>
+            <button id="btn-closet-done" class="start-btn" type="button">LISTO</button>
+          </div>
+        </section>
       </div>
 
       <!-- HUD en partida (Estilo Free Fire ligero) -->
@@ -247,9 +183,8 @@
           <div id="hud-squad-list" class="squad-list"></div>
           <div id="hud-kill-feed" class="kill-feed"></div>
           <div class="hud-top-buttons">
-            <button id="btn-fullscreen" class="mini-hud-btn" type="button">FULL</button>
-            <button id="btn-toggle-touch" class="mini-hud-btn" type="button">TÁCTIL</button>
-            <button id="btn-exit-lobby" class="mini-hud-btn" type="button">MENÚ</button>
+            <button id="tbtn-drone" class="mini-hud-btn" type="button">DRON</button>
+            <button id="btn-menu" class="mini-hud-btn" type="button">☰ MENÚ</button>
           </div>
         </div>
 
@@ -308,9 +243,9 @@
               <span class="qi-icon">⛨</span>
               <span id="hud-gloo-count">2</span>
             </button>
-            <button id="btn-use-throw" class="quick-item-btn throw-btn" type="button" title="Cambiar Globo/Pintura/Humo (X) • Mantener T para lanzar">
-              <span id="hud-throw-icon" class="qi-icon">🎈</span>
-              <span id="hud-throw-count">3</span>
+            <button id="btn-use-throw" class="quick-item-btn throw-btn" type="button" title="Elegir bomba (X) • Mantener T para lanzar">
+              <span id="hud-throw-icon" class="qi-icon">💣</span>
+              <span id="hud-throw-count">2</span>
             </button>
             <button id="btn-use-dash" class="quick-item-btn dash-btn" type="button" title="Impulso Relámpago (B)">
               <span class="qi-icon">⚡</span>
@@ -329,48 +264,66 @@
 
         <!-- Ayuda rápida de controles en PC -->
         <div id="pc-controls-hint" class="pc-controls-hint">
-          <strong>PC:</strong> WASD • Q/E Asomar torso • 2×Espacio Doble Salto • C (aire) Golpe 💥 • B Impulso ⚡ • Shift+C Slide • G Gloo • T/X 🎈🎨💨 • V Dron
+          <strong>PC:</strong> WASD • Q/E Asomar torso • 2×Espacio Doble Salto • C (aire) Golpe 💥 • B Impulso ⚡ • Shift+C Slide • G Gloo • T lanzar, X cambiar 💣🔆💨 • Rueda: zoom • V Dron
         </div>
 
-        <!-- Controles Táctiles Estilo Free Fire (Teléfono Horizontal / Landscape) -->
+        <!-- Mandos táctiles: izquierda se mueve, derecha mira y dispara. Medidas en src/ui/touch.css -->
         <div id="touch-controls" class="touch-controls">
           <div id="touch-joystick-zone" class="joystick-zone">
-            <div id="sprint-lock-indicator" class="sprint-lock-pill">AUTO-CORRER</div>
             <div id="touch-joystick-base" class="joystick-base">
+              <div id="sprint-lock-indicator" class="sprint-lock-pill">CORRE SOLO</div>
               <div id="touch-joystick-knob" class="joystick-knob"></div>
             </div>
           </div>
-
-          <button id="tbtn-fire-left" class="tbtn tbtn-fire-left" type="button">DISPARO</button>
-          <button id="tbtn-gloo" class="tbtn tbtn-gloo" type="button">GLOO 2</button>
-          <button id="tbtn-throw" class="tbtn tbtn-throw" type="button">🎈 3</button>
-
           <div id="touch-look-zone" class="look-zone"></div>
-
-          <div class="touch-actions">
-            <button id="tbtn-lean-l" class="tbtn tbtn-lean-l" type="button" title="Asomar Izquierda">↖</button>
-            <button id="tbtn-lean-r" class="tbtn tbtn-lean-r" type="button" title="Asomar Derecha">↗</button>
-            <button id="tbtn-dash" class="tbtn tbtn-dash" type="button" title="Impulso Relámpago">⚡</button>
-            <button id="tbtn-fire" class="tbtn tbtn-fire" type="button">DISPARO</button>
-            <button id="tbtn-aim" class="tbtn tbtn-aim" type="button">MIRA</button>
-            <button id="tbtn-jump" class="tbtn tbtn-jump" type="button">SALTO</button>
-            <button id="tbtn-crouch" class="tbtn tbtn-crouch" type="button">AGACH</button>
-            <button id="tbtn-prone" class="tbtn tbtn-prone" type="button">PECHO</button>
-            <button id="tbtn-sprint" class="tbtn tbtn-sprint" type="button">CORRER</button>
-            <button id="tbtn-loot" class="tbtn tbtn-loot" type="button">LOOT</button>
-            <button id="tbtn-reload" class="tbtn tbtn-reload" type="button">REC</button>
-            <button id="tbtn-drone" class="tbtn tbtn-drone" type="button">DRON</button>
-          </div>
+          <button id="tbtn-fire-left" class="tbtn" type="button" aria-label="Disparar"><svg><use href="#i-fire" /></svg></button>
+          <button id="tbtn-lean-l" class="tbtn" type="button" aria-label="Asomarse a la izquierda"><svg><use href="#i-lean" /></svg></button>
+          <button id="tbtn-lean-r" class="tbtn" type="button" aria-label="Asomarse a la derecha"><svg><use href="#i-lean" /></svg></button>
+          <button id="tbtn-fire" class="tbtn" type="button" aria-label="Disparar"><svg><use href="#i-fire" /></svg></button>
+          <button id="tbtn-aim" class="tbtn" type="button" aria-label="Apuntar"><svg><use href="#i-aim" /></svg></button>
+          <button id="tbtn-jump" class="tbtn" type="button" aria-label="Saltar"><svg><use href="#i-jump" /></svg></button>
+          <button id="tbtn-crouch" class="tbtn" type="button" aria-label="Agacharse; mantener para tirarse al suelo"><svg><use href="#i-crouch" /></svg></button>
+          <button id="tbtn-reload" class="tbtn" type="button" aria-label="Recargar"><svg><use href="#i-reload" /></svg></button>
+          <button id="tbtn-dash" class="tbtn" type="button" aria-label="Impulso"><svg><use href="#i-dash" /></svg></button>
+          <button id="tbtn-gloo" class="tbtn" type="button" aria-label="Pared Gloo"><svg><use href="#i-gloo" /></svg></button>
+          <button id="tbtn-seat" class="tbtn" type="button" aria-label="Cambiar de puesto"><svg><use href="#i-swap" /></svg><small>PUESTO</small></button>
+          <button id="tbtn-throw" class="tbtn" type="button" aria-label="Lanzar bomba">💣</button>
+          <button id="tbtn-bomb-pick" class="tbtn" type="button" aria-label="Cambiar de bomba"><svg><use href="#i-swap" /></svg></button>
         </div>
+      </div>
 
-        <!-- Aviso de girar celular a horizontal -->
-        <div id="rotate-landscape-overlay" class="rotate-overlay hidden">
-          <div class="rotate-card">
-            <div class="rotate-icon">📱 ↻</div>
-            <h3>Gira tu celular en HORIZONTAL</h3>
-            <p>Suburb City se juega con dos pulgares en horizontal estilo Free Fire.</p>
-            <button id="btn-rotate-fullscreen" class="start-btn" type="button">PANTALLA COMPLETA HORIZONTAL</button>
-            <button id="btn-rotate-dismiss" class="rotate-dismiss-btn" type="button">Seguir en vertical</button>
+      <!-- El juego solo se juega en horizontal -->
+      <div id="rotate-landscape-overlay" class="rotate-overlay hidden">
+        <div class="rotate-card">
+          <div class="rotate-icon">📱 ↻</div>
+          <h3>Gira tu celular</h3>
+          <p>SUBURB CITY se juega en horizontal, con los dos pulgares.</p>
+          <button id="btn-rotate-fullscreen" class="start-btn" type="button">PANTALLA COMPLETA</button>
+        </div>
+      </div>
+
+      <!-- Ajustes: se abre desde el menú y durante la partida -->
+      <div id="settings-modal" class="overlay-screen hidden">
+        <div class="set-card">
+          <h2>AJUSTES</h2>
+          <label>Sensibilidad <output></output><input id="sens-look" type="range" min="0.4" max="2.4" step="0.1" value="1" /></label>
+          <label>Sensibilidad al apuntar <output></output><input id="sens-aim" type="range" min="0.4" max="2.4" step="0.1" value="1" /></label>
+          <label>Gráficos (desde la próxima partida)
+            <select id="quality-select">
+              <option value="low" selected>Ligero (celular básico)</option>
+              <option value="medium">Equilibrado</option>
+              <option value="high">Alto (PC o gama alta)</option>
+            </select>
+          </label>
+          <div class="set-btns">
+            <button id="btn-edit-controls" type="button">✥ Acomodar mandos</button>
+            <button id="btn-toggle-touch" type="button">Mostrar u ocultar mandos</button>
+            <button id="btn-fullscreen" type="button">⛶ Pantalla completa</button>
+            <button id="btn-open-stats" type="button">📊 Pruebas</button>
+          </div>
+          <div class="set-foot">
+            <button id="btn-exit-lobby" type="button">SALIR DE LA PARTIDA</button>
+            <button id="btn-close-settings" class="start-btn" type="button">LISTO</button>
           </div>
         </div>
       </div>

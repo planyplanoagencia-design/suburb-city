@@ -1,4 +1,5 @@
 import { BotEntity } from '../engine/BotManager';
+import { THROWABLES } from '../config/constants';
 import { PlaytestFeedback } from './PlaytestFeedback';
 import {
   KillFeedEntry,
@@ -55,7 +56,6 @@ export class HudUI {
   private readonly promptTextEl = document.getElementById('hud-action-prompt-text')!;
   private readonly planeJumpBtn = document.getElementById('btn-plane-jump')!;
   private readonly shieldFillEl = document.getElementById('hud-shield-fill')!;
-  private readonly shieldTextEl = document.getElementById('hud-shield-text')!;
   private readonly hpFillEl = document.getElementById('hud-hp-fill')!;
   private readonly hpTextEl = document.getElementById('hud-hp-text')!;
   private readonly slot0El = document.getElementById('weapon-slot-0')!;
@@ -141,7 +141,7 @@ export class HudUI {
     const label = ready ? 'LISTO' : `${Math.ceil(sec)}s`;
     this.dashTextEl.textContent = label;
     this.dashBtnEl.classList.toggle('cooling', !ready);
-    this.tbtnDashEl.textContent = ready ? '⚡' : `${Math.ceil(sec)}s`;
+    this.tbtnDashEl.dataset.n = ready ? '' : `${Math.ceil(sec)}s`;
     this.tbtnDashEl.classList.toggle('cooling', !ready);
   }
 
@@ -254,11 +254,10 @@ export class HudUI {
 
     // Barras HP y Chaleco
     const hpPct = Math.max(0, Math.min(100, (vitals.hp / vitals.maxHp) * 100));
-    const shPct = Math.max(0, Math.min(100, (vitals.shield / vitals.maxShield) * 100));
+    const shPct = vitals.maxShield > 0 ? Math.max(0, Math.min(100, (vitals.shield / vitals.maxShield) * 100)) : 0;
     this.hpFillEl.style.width = `${hpPct}%`;
     this.hpTextEl.textContent = `VIDA ${Math.round(vitals.hp)}`;
     this.shieldFillEl.style.width = `${shPct}%`;
-    this.shieldTextEl.textContent = `CHALECO ${Math.round(vitals.shield)}`;
 
     // 2 Slots de Armas estilo Free Fire
     const s0 = inv.slots[0];
@@ -276,12 +275,13 @@ export class HudUI {
 
     this.medkitCountEl.textContent = String(inv.medkits);
     this.glooCountEl.textContent = String(inv.glooWalls);
-    this.tbtnGlooEl.textContent = `GLOO ${inv.glooWalls}`;
-    const tIcon = inv.activeThrowable === 'globo' ? '🎈' : inv.activeThrowable === 'pintura' ? '🎨' : '💨';
+    this.tbtnGlooEl.dataset.n = String(inv.glooWalls);
+    const tIcon = THROWABLES[inv.activeThrowable].icon;
     const tCount = inv.throwables[inv.activeThrowable];
     this.throwIconEl.textContent = tIcon;
     this.throwCountEl.textContent = String(tCount);
-    this.tbtnThrowEl.textContent = `${tIcon} ${tCount}`;
+    this.tbtnThrowEl.textContent = tIcon;
+    this.tbtnThrowEl.dataset.n = String(tCount);
     this.bagLevelEl.textContent = `Nv.${inv.bagLevel}`;
 
     // Misión
@@ -294,7 +294,7 @@ export class HudUI {
     this.zonePhaseEl.textContent = outsideZone
       ? '¡FUERA DE ZONA SEGURA!'
       : safeZone.shrinking
-      ? `ZONA CERRANDO (FASE ${safeZone.phase})`
+      ? `CERRANDO FASE ${safeZone.phase}`
       : `ZONA SEGURA ${safeZone.phase}`;
     this.zoneTimerEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
     this.zoneBannerEl.classList.toggle('danger', outsideZone);
@@ -328,19 +328,19 @@ export class HudUI {
     // Prompt contextual
     if (isInPlane) {
       this.promptEl.classList.remove('hidden');
-      this.promptTextEl.textContent = 'Sobrevolando Guayaquil • Presiona [ESPACIO] o SALTAR DEL AVIÓN';
+      this.prompt('Sobrevolando Guayaquil • Presiona [ESPACIO] o SALTAR DEL AVIÓN');
     } else if (isFreefalling) {
       this.promptEl.classList.remove('hidden');
-      this.promptTextEl.textContent = 'CAÍDA LIBRE • Dirige hacia el Callejón, la 20, la 19 o la Cancha';
+      this.prompt('CAÍDA LIBRE • Dirige hacia el callejón, la zona A o la zona B');
     } else if (isParachuting) {
       this.promptEl.classList.remove('hidden');
-      this.promptTextEl.textContent = 'EN PARACAÍDAS • Aterriza en calle o terraza';
+      this.prompt('EN PARACAÍDAS • Aterriza en calle o terraza');
     } else if (vehiclePrompt) {
       this.promptEl.classList.remove('hidden');
-      this.promptTextEl.textContent = vehiclePrompt;
+      this.prompt(vehiclePrompt);
     } else if (nearestLoot) {
       this.promptEl.classList.remove('hidden');
-      this.promptTextEl.textContent = `[E] / RECOGER: ${nearestLoot.label}`;
+      this.prompt(`[E] / RECOGER: ${nearestLoot.label}`);
     } else {
       this.promptEl.classList.add('hidden');
     }
@@ -351,11 +351,20 @@ export class HudUI {
     }
   }
 
+  /** En celular el aviso mismo es el botón; en PC dice qué tecla es */
+  private prompt(text: string): void {
+    const touch = document.body.classList.contains('touch');
+    const t = touch
+      ? text.replace('[E] / RECOGER:', '✋').replace('Presiona [ESPACIO] o SALTAR DEL AVIÓN', 'Toca SALTAR')
+      : text.replace(' / RECOGER:', '');
+    if (this.promptTextEl.textContent !== t) this.promptTextEl.textContent = t;
+  }
+
   private renderKillFeed(): void {
     this.killFeedEl.innerHTML = this.killFeed
       .map(
         (k) =>
-          `<div class="kf-row${k.headshot ? ' hs' : ''}"><strong>${esc(k.killer)}</strong> <span>[${k.weapon}]${k.headshot ? ' ★' : ''}</span> <em>${esc(k.victim)}</em></div>`,
+          `<div class="kf-row${k.headshot ? ' hs' : ''}"><strong>${esc(k.killer)}</strong> <span>${k.weapon ? `[${esc(k.weapon)}]` : '💥'}${k.headshot ? ' ★' : ''}</span> <em>${esc(k.victim)}</em></div>`,
       )
       .join('');
   }

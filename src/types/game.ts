@@ -1,5 +1,6 @@
 export type GameMode = 'squad' | 'solo';
 export type QualityPreset = 'low' | 'medium' | 'high';
+export type Difficulty = 'facil' | 'dificil' | 'leyenda';
 
 export type JerseyId =
   | 'celeste10'
@@ -48,6 +49,8 @@ export interface MatchSettings {
   mode: GameMode;
   roomCode: string;
   quality: QualityPreset;
+  /** Sin valor se juega en 'dificil' */
+  difficulty?: Difficulty;
   appearance: CharacterAppearance;
 }
 
@@ -75,6 +78,14 @@ export interface WalkableSurface {
   rampMaxY?: number;
   /** Dirección positiva (+1) o negativa (-1) en que sube la rampa */
   rampDir?: 1 | -1;
+  /** Trampolín: velocidad con la que lanza hacia arriba al pisarlo */
+  launch?: number;
+}
+
+/** Cable para deslizarse; las alturas son las de los pies al agarrarse y al llegar */
+export interface Zipline {
+  a: [number, number, number];
+  b: [number, number, number];
 }
 
 export type WeaponId = 'm4_suburbio' | 'ak_chambers' | 'mp40_barrio' | 'm1887_20' | 'awm_estero';
@@ -91,6 +102,12 @@ export interface WeaponDef {
   spread: number;
   range: number;
   adsFov: number;
+  /** Aumentos de la mira telescópica (campo de visión en grados); solo francotirador */
+  scopeFovs?: readonly number[];
+  /** Segundos que tarda en recargar */
+  reloadTime: number;
+  /** Desde esta distancia (m) el daño baja hasta la mitad al llegar a `range` */
+  falloff: number;
   recoil: number;
   color: string;
 }
@@ -100,7 +117,7 @@ export interface WeaponSlot {
   magAmmo: number;
 }
 
-export type LootType = 'weapon' | 'ammo' | 'medkit' | 'shield' | 'bag' | 'gloo';
+export type LootType = 'weapon' | 'ammo' | 'medkit' | 'shield' | 'bag' | 'gloo' | 'helmet' | 'bombs';
 
 export interface LootItem {
   id: string;
@@ -114,7 +131,7 @@ export interface LootItem {
   collected: boolean;
 }
 
-export type ThrowableType = 'globo' | 'pintura' | 'humo';
+export type ThrowableType = 'granada' | 'cegadora' | 'humo' | 'globo' | 'pintura';
 
 export interface PlayerInventory {
   slots: [WeaponSlot, WeaponSlot | null];
@@ -131,8 +148,13 @@ export interface PlayerInventory {
 export interface PlayerVitals {
   hp: number;
   maxHp: number;
+  /** Resistencia que le queda al chaleco */
   shield: number;
   maxShield: number;
+  /** 0 sin chaleco, 1 azul, 2 morado, 3 dorado */
+  armorLevel: number;
+  /** 0 sin casco, 1 o 2 */
+  helmetLevel: number;
 }
 
 export interface SafeZoneState {
@@ -194,6 +216,9 @@ export interface RemotePlayerState {
   moving: boolean;
   hp: number;
   score: number;
+  /** Nivel de armadura 0-3 y arma en mano, para dibujarlas en los demás celulares */
+  arm?: number;
+  w?: string;
   lastSeen: number;
 }
 
@@ -202,6 +227,7 @@ export interface NetJoinMessage {
   roomCode: string;
   mode: GameMode;
   appearance: CharacterAppearance;
+  difficulty?: string;
 }
 
 export interface NetStateMessage {
@@ -215,6 +241,8 @@ export interface NetStateMessage {
   moving: boolean;
   hp: number;
   score: number;
+  arm?: number;
+  w?: string;
 }
 
 export interface NetPingMessage {

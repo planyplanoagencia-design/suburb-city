@@ -47,7 +47,7 @@ const PROFILES: Record<WeaponId, HandlingProfile> = {
     proneMul: 0.62,
     moveMul: 1.25,
     sprintMul: 1.7,
-    airMul: 1.95,
+    airMul: 1.35,
     firstShotMul: [0.3, 0.55, 0.8],
   },
   ak_chambers: {
@@ -67,7 +67,7 @@ const PROFILES: Record<WeaponId, HandlingProfile> = {
     proneMul: 0.66,
     moveMul: 1.3,
     sprintMul: 1.82,
-    airMul: 2.05,
+    airMul: 1.4,
     firstShotMul: [0.32, 0.58, 0.82],
   },
   mp40_barrio: {
@@ -87,7 +87,7 @@ const PROFILES: Record<WeaponId, HandlingProfile> = {
     proneMul: 0.7,
     moveMul: 1.15,
     sprintMul: 1.5,
-    airMul: 1.7,
+    airMul: 1.2,
     firstShotMul: [0.3, 0.55, 0.8],
   },
   m1887_20: {
@@ -106,7 +106,7 @@ const PROFILES: Record<WeaponId, HandlingProfile> = {
     proneMul: 0.75,
     moveMul: 1.28,
     sprintMul: 1.55,
-    airMul: 1.8,
+    airMul: 1.3,
     firstShotMul: [0.65, 0.85, 1.0],
   },
   awm_estero: {
@@ -115,16 +115,16 @@ const PROFILES: Record<WeaponId, HandlingProfile> = {
       p(3.1, 0.34), p(2.7, -0.4), p(2.5, 0.3), p(2.7, -0.34), p(2.9, 0.32),
     ],
     spreadPerShot: 0.005,
-    spreadCap: 0.028,
+    spreadCap: 0.05,
     spreadRecovery: 0.12,
-    crosshairMax: 0.048,
+    crosshairMax: 0.13,
     recoilStiffness: 76,
-    aimMul: 0.22,
+    aimMul: 0.02, // sin mira es muy imprecisa; con mira, casi perfecta
     crouchMul: 0.5,
     proneMul: 0.35,
     moveMul: 1.55,
     sprintMul: 2.2,
-    airMul: 2.6,
+    airMul: 1.9,
     firstShotMul: [0.75, 0.9, 1.0],
   },
 };
@@ -141,6 +141,8 @@ const DEFAULT_DEF: WeaponDef = {
   spread: 0.014,
   range: 78,
   adsFov: 44,
+  reloadTime: 1.7,
+  falloff: 38,
   recoil: 0.018,
   color: '#38bdf8',
 };
@@ -161,6 +163,8 @@ export class WeaponHandling {
   private pitchVel = 0;
   private yawVel = 0;
   private timeSinceShot = 0;
+  /** 0 a 1: la mira tarda un instante en asentarse al apuntar */
+  private aimBlend = 0;
   private lastEffectiveSpread = DEFAULT_DEF.spread;
   private readonly resetDelay = 0.55;
 
@@ -174,6 +178,7 @@ export class WeaponHandling {
     this.recoil.pitch = 0;
     this.recoil.yaw = 0;
     this.timeSinceShot = 0;
+    this.aimBlend = 0;
     this.lastEffectiveSpread = def.spread;
   }
 
@@ -221,6 +226,8 @@ export class WeaponHandling {
       this.yawVel = 0;
     }
 
+    const settle = dt / (this.def.category === 'SR' ? 0.32 : 0.16);
+    this.aimBlend = Math.max(0, Math.min(1, this.aimBlend + (stance.aiming ? settle : -settle * 2)));
     this.timeSinceShot += dt;
     // Solo recupera dispersión al soltar el gatillo (evita que se cierre entre balas en ráfaga)
     const recoveryGrace = Math.min(0.28, this.def.fireRate * 1.15);
@@ -238,7 +245,7 @@ export class WeaponHandling {
   public getSpread(stance: Stance): number {
     const prof = this.profile;
     let mul = 1;
-    if (stance.aiming) mul *= prof.aimMul;
+    mul *= 1 + (prof.aimMul - 1) * this.aimBlend;
     if (stance.prone) mul *= prof.proneMul;
     else if (stance.crouching) mul *= prof.crouchMul;
     if (stance.airborne) mul *= prof.airMul;

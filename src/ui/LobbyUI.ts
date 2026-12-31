@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import './lobby.css';
 import {
   BARRIO_PRESETS,
   BUILD_OPTIONS,
@@ -15,13 +16,17 @@ import {
   STORAGE_KEY_APPEARANCE,
   STORAGE_KEY_WARDROBE,
   SwatchOption,
+  STORAGE_KEY_DIFFICULTY,
   WEAPONS,
 } from '../config/constants';
+import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../config/difficulty';
 import { AvatarEmoteId, AvatarRig, buildAvatar, createFakeShadow } from '../engine/AvatarBuilder';
 import { disposeTree } from '../engine/mergeStatic';
 import { soundFX } from '../engine/SoundFX';
 import { WeaponSounds } from '../engine/WeaponSounds';
-import { CharacterAppearance, GameMode, MatchSettings, QualityPreset, WeaponId } from '../types/game';
+import type { MultiplayerClient, RoomReply } from '../net/MultiplayerClient';
+import { RoomPanel } from './RoomPanel';
+import { CharacterAppearance, Difficulty, GameMode, MatchSettings, QualityPreset, WeaponId } from '../types/game';
 
 type CreatorTab = 'face' | 'outfit' | 'gear' | 'weapons';
 
@@ -37,16 +42,22 @@ interface StudioSpark {
 
 const WEAPON_ORDER: readonly WeaponId[] = ['m4_suburbio', 'ak_chambers', 'mp40_barrio', 'm1887_20', 'awm_estero'];
 const SPARK_COUNT = 26;
+const DIFF_NOTE: Record<Difficulty, string> = {
+  facil: 'Para aprender: rivales lentos y ayuda para apuntar.',
+  dificil: 'Se cubren y lanzan bombas.',
+  leyenda: 'Reaccionan al instante. Casi no perdonan.',
+};
 
 export class LobbyUI {
   private appearance: CharacterAppearance;
   private wardrobe: Array<CharacterAppearance | null> = [null, null, null];
   private activeSlot = 0;
-  private activeTab: CreatorTab = 'outfit';
+  /** Pestaña abierta del vestuario; null = se ve Jugar */
+  private activeTab: CreatorTab | null = null;
+  private difficulty: Difficulty = DEFAULT_DIFFICULTY;
   private activeEmote: AvatarEmoteId = 'none';
   private emoteTimer = 0;
   private previewWeapon: WeaponId = 'm4_suburbio';
-  private clearView = false;
   private mode: GameMode = 'squad';
 
   private previewRenderer: THREE.WebGLRenderer;
@@ -59,7 +70,7 @@ export class LobbyUI {
   private readonly sparks: StudioSpark[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
-  private readonly camTargetPos = new THREE.Vector3(0, 1.18, 3.05);
+  private readonly camTargetPos = new THREE.Vector3(0, 1.18, 3.3);
   private readonly camTargetLook = new THREE.Vector3(0, 0.96, 0);
   private readonly camCurrentLook = new THREE.Vector3(0, 0.96, 0);
 
@@ -76,11 +87,11 @@ export class LobbyUI {
   private readonly weaponSounds = new WeaponSounds(() => soundFX.getContext());
 
   private readonly lobbyEl = document.getElementById('lobby-screen')!;
-  private readonly previewPanelEl = document.querySelector('.preview-panel') as HTMLElement;
+  private readonly playEl = document.getElementById('lb-play')!;
+  private readonly closetEl = document.getElementById('lb-closet')!;
   private readonly nameInput = document.getElementById('player-name-input') as HTMLInputElement;
-  private readonly previewNameEl = document.getElementById('preview-player-name')!;
-  private readonly previewModeEl = document.getElementById('preview-mode-badge')!;
-  private readonly roomInput = document.getElementById('room-code-input') as HTMLInputElement;
+  private readonly roomPanel: RoomPanel;
+  private online = false;
   private readonly qualitySelect = document.getElementById('quality-select') as HTMLSelectElement;
   private readonly btnSquad = document.getElementById('btn-mode-squad')!;
   private readonly btnSolo = document.getElementById('btn-mode-solo')!;
@@ -88,20 +99,29 @@ export class LobbyUI {
   private readonly netPill = document.getElementById('net-status-pill')!;
   private readonly netText = document.getElementById('net-status-text')!;
 
-  constructor(private readonly onStartMatch: (settings: MatchSettings) => void) {
+  constructor(private readonly onStartMatch: (settings: MatchSettings) => void, net: MultiplayerClient) {
+    this.roomPanel = new RoomPanel(document.getElementById('room-panel')!, {
+      ask: (type, data) => net.askRoom(type, data),
+      playerName: () => this.nameInput.value,
+      difficulty: () => this.difficulty,
+      start: () => this.btnStart.click(),
+      myId: () => net.getLocalId(),
+    });
     this.wardrobe = this.loadWardrobe();
     this.appearance = this.loadSavedAppearance();
+    // Antes todos se llamaban igual: a esos también les toca su número, y lo conservan
+    for (const a of [this.appearance, ...this.wardrobe]) if (a?.name === 'Jugador_20') a.name = DEFAULT_APPEARANCE.name;
+    this.saveAppearance();
     if (!this.wardrobe[0]) {
       this.wardrobe[0] = { ...this.appearance };
       this.saveWardrobe();
     }
     this.nameInput.value = this.appearance.name;
-    this.previewNameEl.textContent = this.appearance.name;
 
     // Escenario 3D profesional estilo estudio Battle Royale (3 luces + pedestal neón + chispas)
     const canvas = document.getElementById('avatar-preview-canvas') as HTMLCanvasElement;
     this.previewRenderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true });
-    this.previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.previewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.previewRenderer.toneMappingExposure = 1.15;
 
@@ -167,7 +187,7 @@ export class LobbyUI {
     this.renderWardrobeSlots();
     this.renderSwatches();
     this.renderWeaponArsenal();
-    this.switchTab('outfit');
+    this.switchTab(null);
     this.rebuildPreviewAvatar();
     this.resizePreview();
     window.addEventListener('resize', () => this.resizePreview());
@@ -180,13 +200,25 @@ export class LobbyUI {
     this.netText.textContent = text;
   }
 
+  public onRoomReply(reply: RoomReply): void {
+    this.roomPanel.onReply(reply);
+  }
+
+  /** Las salas solo existen con servidor y en modo Equipo */
+  private syncRoomPanel(): void {
+    this.roomPanel.setOnline(this.online && this.mode === 'squad');
+  }
+
   /** Sin servidor no se muestra el código de sala: no llevaría a ninguna parte */
   public setOnlineAvailable(available: boolean): void {
+    this.online = available;
     this.lobbyEl.classList.toggle('no-online', !available);
+    this.syncRoomPanel();
   }
 
   public show(): void {
     this.active = true;
+    if (this.online && this.mode === 'squad') this.roomPanel.refresh();
     this.lobbyEl.classList.remove('hidden');
     this.lastFrameTime = performance.now();
     this.resizePreview();
@@ -202,34 +234,24 @@ export class LobbyUI {
   private bindEvents(canvas: HTMLCanvasElement): void {
     this.nameInput.addEventListener('input', () => {
       const cleaned = this.nameInput.value.trim();
-      this.appearance.name = cleaned || 'Jugador_20';
-      this.previewNameEl.textContent = this.appearance.name;
+      this.appearance.name = cleaned || DEFAULT_APPEARANCE.name;
       this.saveAppearance();
     });
+
+    this.nameInput.addEventListener('change', () => this.roomPanel.renamed());
 
     // Pestañas del creador profesional
     document.querySelectorAll<HTMLButtonElement>('.creator-tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tab = btn.dataset.tab as CreatorTab | undefined;
-        if (tab) this.switchTab(tab);
+        if (tab) this.switchTab(tab === this.activeTab ? null : tab);
       });
     });
+    document.getElementById('btn-closet-done')!.addEventListener('click', () => this.switchTab(null));
 
     // Botón Sorpréndeme (Aleatorio inteligente!)
     document.getElementById('btn-randomize')?.addEventListener('click', () => {
       this.randomizeAppearance();
-    });
-
-    // Reset cámara 3D + Vista Limpia (Clear View)
-    document.getElementById('btn-cam-reset')?.addEventListener('click', () => {
-      this.targetYaw = 0.22;
-      this.yawVel = 0;
-      this.camTargetPos.set(0, 1.18, 3.05);
-      this.camTargetLook.set(0, 0.96, 0);
-    });
-    document.getElementById('btn-clear-view')?.addEventListener('click', () => {
-      this.clearView = !this.clearView;
-      this.previewPanelEl.classList.toggle('clear-view', this.clearView);
     });
 
     // Emotes en vivo en el escenario 3D
@@ -249,27 +271,56 @@ export class LobbyUI {
 
     this.btnSquad.addEventListener('click', () => {
       this.mode = 'squad';
+      this.lobbyEl.classList.remove('solo');
       this.btnSquad.classList.add('active');
       this.btnSolo.classList.remove('active');
-      this.previewModeEl.textContent = 'EQUIPO';
+      this.syncRoomPanel();
     });
 
     this.btnSolo.addEventListener('click', () => {
       this.mode = 'solo';
+      this.lobbyEl.classList.add('solo');
       this.btnSolo.classList.add('active');
       this.btnSquad.classList.remove('active');
-      this.previewModeEl.textContent = 'SOLO';
+      this.syncRoomPanel();
     });
 
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_DIFFICULTY);
+      if (saved && saved in DIFFICULTIES) this.difficulty = saved as Difficulty;
+    } catch {
+      // Se queda en Difícil
+    }
+    const diffBtns = document.querySelectorAll<HTMLButtonElement>('[data-diff]');
+    const showDiff = () => {
+      diffBtns.forEach((b) => b.classList.toggle('active', b.dataset.diff === this.difficulty));
+      document.getElementById('diff-note')!.textContent = DIFF_NOTE[this.difficulty];
+    };
+    diffBtns.forEach((b) =>
+      b.addEventListener('click', () => {
+        this.difficulty = b.dataset.diff as Difficulty;
+        showDiff();
+      }),
+    );
+    showDiff();
+
     this.btnStart.addEventListener('click', () => {
-      const finalName = this.nameInput.value.trim() || 'Jugador_20';
+      const finalName = this.nameInput.value.trim() || DEFAULT_APPEARANCE.name;
       this.appearance.name = finalName;
       this.saveAppearance();
 
-      const roomCode = (this.roomInput.value.trim().toUpperCase() || 'BARRIO-20').slice(0, 12);
+      const roomCode = this.mode === 'solo' || !this.online ? 'BARRIO-20' : this.roomPanel.value;
+      if (!roomCode) return;
       const quality = (this.qualitySelect.value as QualityPreset) || 'low';
+      const difficulty = this.difficulty;
+      try {
+        localStorage.setItem(STORAGE_KEY_DIFFICULTY, difficulty);
+      } catch {
+        // Sin almacenamiento: vale para esta visita
+      }
       this.onStartMatch({
         mode: this.mode,
+        difficulty,
         roomCode,
         quality,
         appearance: { ...this.appearance },
@@ -309,8 +360,11 @@ export class LobbyUI {
     window.addEventListener('touchend', onUp);
   }
 
-  private switchTab(tab: CreatorTab): void {
+  private switchTab(tab: CreatorTab | null): void {
     this.activeTab = tab;
+    this.playEl.classList.toggle('hidden', tab !== null);
+    this.closetEl.classList.toggle('hidden', tab === null);
+    this.closetEl.firstElementChild!.scrollTop = 0;
     document.querySelectorAll<HTMLButtonElement>('.creator-tab-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
@@ -333,7 +387,7 @@ export class LobbyUI {
       this.targetYaw = -0.35;
       this.triggerEmote('tactical', true);
     } else {
-      this.camTargetPos.set(0, 1.18, 3.05);
+      this.camTargetPos.set(0, 1.18, 3.3);
       this.camTargetLook.set(0, 0.96, 0);
       this.targetYaw = 0.22;
     }
@@ -407,13 +461,12 @@ export class LobbyUI {
       const saved = this.wardrobe[i];
       btn.className = `slot-chip${this.activeSlot === i ? ' active' : ''}`;
       btn.title = saved ? `Cargar personaje: ${saved.name}` : `Guardar en espacio ${i + 1}`;
-      btn.textContent = saved ? `#${i + 1} ${saved.name.slice(0, 6)}` : `#${i + 1} +`;
+      btn.textContent = saved ? `${i + 1}` : '+';
       btn.addEventListener('click', () => {
         this.activeSlot = i;
         if (this.wardrobe[i]) {
           this.appearance = { ...DEFAULT_APPEARANCE, ...this.wardrobe[i]! };
           this.nameInput.value = this.appearance.name;
-          this.previewNameEl.textContent = this.appearance.name;
           this.renderSwatches();
           this.onAppearanceChanged(true);
         } else {
@@ -576,15 +629,16 @@ export class LobbyUI {
     this.previewScene.add(this.previewAvatar.root);
   }
 
+  /** El lienzo ocupa toda la pantalla; el personaje se centra en el hueco entre los dos paneles */
   private resizePreview(): void {
-    const canvas = this.previewRenderer.domElement;
-    const parent = canvas.parentElement;
-    if (!parent) return;
-    const w = Math.max(180, parent.clientWidth);
-    const h = Math.max(180, parent.clientHeight);
+    const w = Math.max(180, innerWidth);
+    const h = Math.max(180, innerHeight);
     this.previewRenderer.setSize(w, h, false);
     this.previewCamera.aspect = w / h;
-    this.previewCamera.updateProjectionMatrix();
+    const nav = document.querySelector('.lb-nav')!.getBoundingClientRect();
+    const card = (this.activeTab ? this.closetEl : this.playEl).getBoundingClientRect();
+    const mid = card.width > 0 ? (nav.right + card.left) / 2 : w / 2;
+    this.previewCamera.setViewOffset(w, h, Math.round(w / 2 - mid), Math.round(h * 0.045), w, h);
   }
 
   private animatePreview = (): void => {

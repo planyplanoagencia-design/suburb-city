@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { MAP_HALF_SIZE } from '../config/constants';
-import { BoxCollider, WalkableSurface } from '../types/game';
+import { BoxCollider, WalkableSurface, Zipline } from '../types/game';
 import { AvatarRig } from './AvatarBuilder';
-import { groundAt, unstick } from './groundSafety';
+import { blockedBy, groundAt, launchAt, unstick } from './groundSafety';
 import { MovementFeel } from './MovementFeel';
 
 export interface InputState {
@@ -25,13 +25,22 @@ export interface InputState {
   throwHeld?: boolean;
   throwRelease?: boolean;
   cycleThrowablePressed?: boolean;
+  /** Paso de la rueda del mouse: +1 acerca la mira, -1 la aleja */
+  zoomStep?: number;
   leanDir?: number; // -1 izquierda (Q / ↖), 0 centro, +1 derecha (E / ↗)
   dashPressed?: boolean;
   jumpEdge?: boolean;
 }
 
 /** Inclinación de la cámara con la que la mira queda a la altura del pecho de un rival */
-const LEVEL_PITCH = 0.15;
+const LEVEL_PITCH = 0.05;
+/** `pitch` es el ángulo real de la mirada: positivo mira abajo. Alcanza terrazas y balcones cercanos. */
+const PITCH_UP = -0.87;
+const PITCH_DOWN = 0.9;
+/** Saltos extra en el aire: con el del suelo suman tres */
+const AIR_JUMPS = 2;
+/** Segundos por salto en que apuntar o disparar en el aire frena la caída */
+const AIR_AIM = 0.9;
 
 export class PlayerController {
   public position = new THREE.Vector3(0, 56, 0);
@@ -61,7 +70,15 @@ export class PlayerController {
   private velX = 0;
   private velZ = 0;
   private coyoteTimer = 0;
-  private airJumpsLeft = 1;
+  private airJumpsLeft = AIR_JUMPS;
+  private airAim = AIR_AIM;
+  /** Cables del mapa y el que se está usando ahora */
+  public ziplines: Zipline[] = [];
+  private zip: Zipline | null = null;
+  private zipT = 0;
+  private zipSpeed = 0;
+  private zipWait = 0;
+  public lastZipEvent = false;
   private dashTimer = 0;
   private dashDirX = 0;
   private dashDirZ = -1;
@@ -70,9 +87,20 @@ export class PlayerController {
   private recoilPitch = 0;
   private extRecoilPitch = 0;
   private extRecoilYaw = 0;
+  /** Mira telescópica: la cámara pasa al ojo del jugador */
+  private scoped = false;
+  /** Metros hasta lo que hay en el centro de la pantalla; lo mide el motor */
+  public aimDistance = 80;
+  private scopeYaw = 0;
+  private scopePitch = 0;
+  private swayTime = 0;
+  private shake = 0;
   private levelTimer = 0;
   private turnedInPlane = false;
   private currentFov = 65;
+  /** Puesto de copiloto: el vehículo lleva al jugador y él solo apunta */
+  public seat: { pos: THREE.Vector3; rot: number } | null = null;
+  private seatIdle = 0;
   private readonly movementFeel = new MovementFeel();
   private dronePosition = new THREE.Vector3();
   private readonly radius = 0.42;
@@ -121,12 +149,17 @@ export class PlayerController {
     this.leanAmount = 0;
     this.dashTimer = 0;
     this.dashCooldown = 0;
-    this.airJumpsLeft = 1;
+    this.airJumpsLeft = AIR_JUMPS;
+    this.zip = null;
+    this.seat = null;
     this.droneMode = false;
     this.recoilPitch = 0;
     this.extRecoilPitch = 0;
     this.extRecoilYaw = 0;
     this.movementFeel.reset();
+    this.scoped = false;
+    this.shake = 0;
+    this.rig.bodyGroup.visible = true;
     this.rig.root.visible = false;
   }
 
@@ -137,6 +170,7 @@ export class PlayerController {
     this.isParachuting = false;
     this.position.set(planePos.x, planePos.y - 3, planePos.z);
     this.velocityY = -13;
+    this.pitch = Math.min(0.5, this.pitch * 0.5); // la cámara del avión usa otra escala
     // Si ya pasó el cruce y no eligió hacia dónde mirar, cae de cara al barrio y no al borde
     if (!this.turnedInPlane && Math.hypot(planePos.x, planePos.z) > 15) this.yaw = Math.atan2(planePos.x, planePos.z);
     this.rig.root.visible = true;
@@ -153,13 +187,52 @@ export class PlayerController {
     this.extRecoilYaw = yawRad;
   }
 
+  /** Temblor de cámara por explosiones cercanas (0 a 1) */
+  public addShake(amount: number): void {
+    this.shake = Math.min(1, this.shake + amount);
+  }
+
+  /** Cuánto cuesta darle a este jugador por cómo se mueve: 0 quieto, cerca de 1 en pleno impulso */
+  public getEvasion(): number {
+    if (this.isDashing) return 0.85;
+    if (this.isSliding || !this.isGrounded) return 0.6;
+    if (this.isSprinting) return 0.45;
+    return this.isMoving ? 0.25 : 0;
+  }
+
+  /** Altura del pecho según la postura */
+  public getBodyHeight(): number {
+    return this.isProne ? 0.35 : this.isCrouching ? 0.85 : 1.2;
+  }
+
+  /** Altura del arma: desde ahí sale la bala, y a esa misma altura te buscan los rivales */
+  public getGunHeight(): number {
+    return this.scoped ? this.eyeHeight() - 0.22 : this.isProne ? 0.55 : this.isCrouching ? 1.05 : 1.38;
+  }
+
+  private eyeHeight(): number {
+    return this.isProne ? 0.85 : this.isCrouching ? 1.42 : this.rig.cameraHeadOffset ?? 1.72;
+  }
+
+  /** Deja la mira telescópica sin esperar al siguiente cuadro a pie (vehículo o dron) */
+  public leaveScope(camera: THREE.PerspectiveCamera): void {
+    this.isAiming = false;
+    if (!this.scoped) return;
+    this.scoped = false;
+    this.rig.bodyGroup.visible = true;
+    this.yaw -= this.scopeYaw;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - this.scopePitch, PITCH_UP, PITCH_DOWN);
+    camera.fov = this.currentFov = 65;
+    camera.updateProjectionMatrix();
+  }
+
   public nudgeAim(yawDelta: number, pitchDelta: number): void {
     this.yaw += yawDelta;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + pitchDelta, -0.42, 1.08);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + pitchDelta, PITCH_UP, PITCH_DOWN);
   }
 
   public toggleDrone(): boolean {
-    if (this.isAirDropping()) return false;
+    if (this.isAirDropping() || (!this.droneMode && !this.isGrounded)) return false;
     this.droneMode = !this.droneMode;
     if (this.droneMode) {
       this.dronePosition.set(this.position.x, this.position.y + 18, this.position.z + 10);
@@ -200,11 +273,13 @@ export class PlayerController {
     surfaces: WalkableSurface[],
     camera: THREE.PerspectiveCamera,
     adsFov = 44,
+    scoped = false,
   ): void {
-    const sensMult = input.aimHeld ? (adsFov < 30 ? 0.35 : 0.56) : 1.0;
+    // Con la mira telescópica la sensibilidad baja igual que el aumento: el pulgar mueve lo mismo en pantalla
+    const sensMult = scoped ? (Math.tan((adsFov * Math.PI) / 360) / 0.637) * 1.15 : input.aimHeld ? 0.56 : 1.0;
     const yawDelta = -input.lookDeltaX * 0.0046 * sensMult;
     this.yaw += yawDelta;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + input.lookDeltaY * 0.0036 * sensMult, -0.45, 1.1);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + input.lookDeltaY * 0.0034 * sensMult, PITCH_UP, PITCH_DOWN);
     this.recoilPitch = THREE.MathUtils.damp(this.recoilPitch, 0, 12, dt);
     // Al aterrizar la mira sube del piso al frente, salvo que el jugador ya la esté moviendo
     if (this.levelTimer > 0) {
@@ -262,6 +337,7 @@ export class PlayerController {
     this.lastDoubleJumpEvent = false;
     this.lastDashEvent = false;
     this.lastSlamImpact = false;
+    this.lastZipEvent = false;
 
     const jumpTrigger = Boolean(input.jumpEdge || (input.jumpPressed && !this.prevJumpHeld));
     this.prevJumpHeld = input.jumpPressed;
@@ -307,6 +383,22 @@ export class PlayerController {
         if (this.pitch > LEVEL_PITCH) this.levelTimer = 0.8;
         unstick(this.position, this.radius, colliders, surfaces); // cayó en el agua o contra una pared
       }
+    } else if (this.seat) {
+      // La cámara viaja con el asiento: apuntar en movimiento no se atrasa
+      this.vDesiredCam.subVectors(this.seat.pos, this.position);
+      if (this.vDesiredCam.lengthSq() < 9) camera.position.add(this.vDesiredCam);
+      this.position.copy(this.seat.pos);
+      this.velX = this.velZ = this.velocityY = 0;
+      this.isGrounded = true;
+      // Sin tocar la mira un momento, la vista vuelve sola al frente del vehículo
+      const busy = input.fireHeld || this.isAiming || input.lookDeltaX !== 0 || input.lookDeltaY !== 0;
+      this.seatIdle = busy ? 0 : this.seatIdle + dt;
+      if (this.seatIdle > 1.6) this.yaw = this.lerpAngle(this.yaw, this.seat.rot + Math.PI, dt * 2);
+      const face = input.fireHeld || this.isAiming ? Math.atan2(this.vForward.x, this.vForward.z) : this.seat.rot;
+      this.rig.root.rotation.y = this.lerpAngle(this.rig.root.rotation.y, face, dt * 18);
+    } else if (this.zip) {
+      this.updateZip(dt, jumpTrigger, hasMove, input);
+      doubleJumpEdge = this.lastDoubleJumpEvent;
     } else {
       const prevSpeed = Math.hypot(this.velX, this.velZ);
       const wasSprintingBeforeCrouch =
@@ -379,6 +471,7 @@ export class PlayerController {
       if (!this.collidesAt(nextX, this.position.z, this.position.y, colliders)) {
         this.position.x = nextX;
       } else {
+        this.climbLedge(colliders, surfaces, hasMove);
         this.velX = 0;
         this.dashTimer = 0;
         this.isDashing = false;
@@ -386,6 +479,7 @@ export class PlayerController {
       if (!this.collidesAt(this.position.x, nextZ, this.position.y, colliders)) {
         this.position.z = nextZ;
       } else {
+        this.climbLedge(colliders, surfaces, hasMove);
         this.velZ = 0;
         this.dashTimer = 0;
         this.isDashing = false;
@@ -396,7 +490,8 @@ export class PlayerController {
 
       if (this.isGrounded) {
         this.coyoteTimer = 0.1;
-        this.airJumpsLeft = 1;
+        this.airJumpsLeft = AIR_JUMPS;
+        this.airAim = AIR_AIM;
       } else {
         this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       }
@@ -410,7 +505,7 @@ export class PlayerController {
         jumpEdge = true;
       } else if (jumpTrigger && !this.isGrounded && this.airJumpsLeft > 0 && !this.isProne) {
         // 🚀 DOBLE SALTO AÉREO DRAMÁTICO (llega hasta balcones y techos con voltereta!)
-        this.velocityY = 9.4;
+        this.velocityY = this.airJumpsLeft === AIR_JUMPS ? 9.4 : 8.6;
         this.airJumpsLeft -= 1;
         this.isSlamming = false;
         doubleJumpEdge = true;
@@ -429,7 +524,10 @@ export class PlayerController {
         this.velocityY = -24.0;
       }
 
-      this.velocityY -= (this.isSlamming ? 34 : 22) * dt;
+      // Apuntar o disparar cayendo da un instante de más para acertar en pleno salto
+      const floating = !this.isGrounded && !this.isSlamming && this.velocityY < 1 && this.airAim > 0 && (this.isAiming || input.fireHeld);
+      if (floating) this.airAim -= dt;
+      this.velocityY -= (this.isSlamming ? 34 : floating ? 8 : 22) * dt;
       impactVelY = this.velocityY;
       this.position.y += this.velocityY * dt;
 
@@ -441,7 +539,15 @@ export class PlayerController {
         this.position.y = groundY;
         this.velocityY = 0;
         this.isGrounded = true;
-        this.airJumpsLeft = 1;
+        this.airJumpsLeft = AIR_JUMPS;
+        const launch = launchAt(this.position.x, this.position.z, groundY, surfaces);
+        if (launch) {
+          this.velocityY = launch;
+          this.isGrounded = false;
+          this.coyoteTimer = 0;
+          this.airAim = AIR_AIM;
+          doubleJumpEdge = this.lastDoubleJumpEvent = true;
+        }
       } else if (this.isGrounded && this.position.y - groundY < 0.65 && this.velocityY <= 0) {
         // Pegado suave al bajar escaleras
         this.position.y = groundY;
@@ -449,6 +555,7 @@ export class PlayerController {
       } else {
         this.isGrounded = false; // salió del borde
       }
+      this.catchZip(dt, hasMove);
 
       if (input.fireHeld || this.isAiming) {
         const aimAngle = Math.atan2(this.vForward.x, this.vForward.z);
@@ -467,7 +574,7 @@ export class PlayerController {
       dt,
       speed: horizSpeed,
       grounded: this.isGrounded,
-      crouching: this.isCrouching,
+      crouching: this.isCrouching || this.seat !== null,
       prone: this.isProne,
       freefall: this.isFreefalling,
       parachuting: this.isParachuting,
@@ -484,6 +591,9 @@ export class PlayerController {
       doubleJumpEdge,
     });
 
+    // Colgado del cable: el brazo libre va arriba
+    if (this.zip) this.rig.leftArm.rotation.set(-Math.PI * 0.97, 0, 0);
+
     const targetFov = this.isAiming
       ? adsFov
       : this.isDashing
@@ -495,14 +605,42 @@ export class PlayerController {
       : this.isFreefalling
       ? 75
       : 65;
-    this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 11, dt);
+    if (scoped !== this.scoped) {
+      this.scoped = scoped;
+      this.rig.bodyGroup.visible = !scoped;
+      this.currentFov = scoped ? adsFov * 1.35 : 50;
+      if (scoped) {
+        // El ojo está más bajo y adelante que la cámara: se corrige para seguir viendo el mismo punto
+        camera.getWorldDirection(this.vLookPoint).multiplyScalar(this.aimDistance).add(camera.position);
+        const eye = this.position.y + this.eyeHeight();
+        const dx = this.vLookPoint.x - this.position.x;
+        const dz = this.vLookPoint.z - this.position.z;
+        const slope = (this.vLookPoint.y - eye) / Math.max(1, Math.hypot(dx, dz));
+        const turn = Math.atan2(-dx, -dz) - this.yaw;
+        this.scopeYaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -0.3, 0.3);
+        this.scopePitch = THREE.MathUtils.clamp(-Math.atan(slope) - this.pitch, -0.5, 0.5);
+        this.yaw += this.scopeYaw;
+        this.pitch += this.scopePitch;
+      } else {
+        this.yaw -= this.scopeYaw;
+        this.pitch -= this.scopePitch;
+      }
+    }
+    this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, scoped ? 20 : 11, dt);
     if (Math.abs(camera.fov - this.currentFov) > 0.05) {
       camera.fov = this.currentFov;
       camera.updateProjectionMatrix();
     }
 
-    const effectiveYaw = this.yaw - this.extRecoilYaw;
-    const effectivePitch = THREE.MathUtils.clamp(this.pitch - (this.recoilPitch + this.extRecoilPitch), -0.45, 1.1);
+    // Pulso del francotirador: agachado o en el suelo casi no tiembla; caminando, mucho
+    this.swayTime += dt;
+    const sway = scoped ? 0.0034 * (this.isProne ? 0.15 : this.isCrouching ? 0.4 : 1) * (this.isMoving ? 2.6 : 1) : 0;
+    const effectiveYaw = this.yaw - this.extRecoilYaw + Math.sin(this.swayTime * 0.9) * sway;
+    const effectivePitch = THREE.MathUtils.clamp(
+      this.pitch - (this.recoilPitch + this.extRecoilPitch) * 0.5 + Math.sin(this.swayTime * 1.7) * sway * 0.5,
+      PITCH_UP - 0.1, // margen para que el retroceso se note también mirando arriba
+      PITCH_DOWN,
+    );
     this.vCamForward.set(-Math.sin(effectiveYaw), 0, -Math.cos(effectiveYaw));
     this.vCamRight.set(Math.cos(effectiveYaw), 0, -Math.sin(effectiveYaw));
 
@@ -515,9 +653,22 @@ export class PlayerController {
         ? 0.85
         : this.isCrouching
         ? 1.42
-        : baseHead;
-    const shoulderRight =
-      (this.isFreefalling || this.isParachuting ? 0 : this.isAiming ? 0.6 : 0.72) + this.leanAmount * 0.56;
+        : baseHead + (scoped ? 0 : 0.12);
+    let shoulderRight =
+      (this.isFreefalling || this.isParachuting ? 0 : scoped ? 0.12 : this.isAiming ? 0.6 : 0.72) + this.leanAmount * 0.56;
+    // Asomarse con la mira no debe meter la cámara dentro de una pared
+    if (
+      scoped &&
+      blockedBy(
+        this.position.x + this.vCamRight.x * shoulderRight,
+        this.position.z + this.vCamRight.z * shoulderRight,
+        this.position.y + 1.2,
+        0.08,
+        colliders,
+      )
+    ) {
+      shoulderRight = 0;
+    }
     const feelCamY = this.isAirDropping() ? 0 : this.movementFeel.out.cameraY;
 
     this.vFocus.set(
@@ -526,21 +677,97 @@ export class PlayerController {
       this.position.z + this.vCamRight.z * shoulderRight,
     );
 
-    const safeDist = this.resolveCameraDistance(this.vFocus, effectivePitch, camDist, colliders, this.vCamForward);
+    // La cámara queda sobre la línea de mira: la cruz pasa junto al hombro y sirve igual a 1 que a 50 metros
+    const orbit = effectivePitch;
+    const safeDist = scoped ? 0 : this.resolveCameraDistance(this.vFocus, orbit, camDist, colliders, this.vCamForward);
 
     this.vDesiredCam.set(
-      this.vFocus.x - this.vCamForward.x * safeDist * Math.cos(effectivePitch),
-      Math.max(0.55, this.vFocus.y + Math.sin(effectivePitch) * safeDist),
-      this.vFocus.z - this.vCamForward.z * safeDist * Math.cos(effectivePitch),
+      this.vFocus.x - this.vCamForward.x * safeDist * Math.cos(orbit),
+      Math.max(scoped ? 0.3 : 0.55, this.vFocus.y + Math.sin(orbit) * safeDist),
+      this.vFocus.z - this.vCamForward.z * safeDist * Math.cos(orbit),
     );
 
-    camera.position.lerp(this.vDesiredCam, Math.min(1, dt * 18));
-    this.vLookPoint.copy(this.vFocus).addScaledVector(this.vCamForward, 18);
-    this.vLookPoint.y -= Math.sin(effectivePitch) * 9;
+    if (scoped) camera.position.copy(this.vDesiredCam);
+    else camera.position.lerp(this.vDesiredCam, Math.min(1, dt * 18));
+    this.vLookPoint.copy(camera.position).addScaledVector(this.vCamForward, 18);
+    this.vLookPoint.y -= Math.tan(effectivePitch) * 18;
     camera.lookAt(this.vLookPoint);
     const totalRoll = (this.isAirDropping() ? 0 : this.movementFeel.out.cameraRoll) - this.leanAmount * 0.11;
     if (Math.abs(totalRoll) > 1e-4) {
       camera.rotateZ(totalRoll);
+    }
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt * 2.2);
+      const k = this.shake * this.shake * 0.05 * (scoped ? 0.3 : 1);
+      camera.rotateX(Math.sin(this.swayTime * 61) * k);
+      camera.rotateY(Math.sin(this.swayTime * 47 + 1) * k);
+      camera.rotateZ(Math.sin(this.swayTime * 53 + 2) * k * 0.7);
+    }
+  }
+
+  /** Trepa solo el borde de un techo que quedó a la altura del pecho */
+  private climbLedge(colliders: BoxCollider[], surfaces: WalkableSurface[], hasMove: boolean): void {
+    if (this.isGrounded || !hasMove || this.isSlamming || this.velocityY > 5) return;
+    const x = this.position.x + this.vMoveDir.x * 0.95;
+    const z = this.position.z + this.vMoveDir.z * 0.95;
+    const top = groundAt(x, z, this.position.y, surfaces);
+    if (top < this.position.y + 0.1 || blockedBy(x, z, top, 0.3, colliders)) return;
+    this.velocityY = Math.max(this.velocityY, Math.sqrt(44 * (top - this.position.y + 0.3)));
+  }
+
+  /** Se agarra solo al caminar hacia el cable desde su plataforma */
+  private catchZip(dt: number, hasMove: boolean): void {
+    if (this.zipWait > 0) this.zipWait -= dt;
+    if (!hasMove || this.zipWait > 0 || this.isProne) return;
+    for (const line of this.ziplines) {
+      const [x, y, z] = line.a;
+      if (Math.abs(y - this.position.y) > 1.6 || Math.hypot(x - this.position.x, z - this.position.z) > 1.2) continue;
+      const dx = line.b[0] - x;
+      const dz = line.b[2] - z;
+      if (this.vMoveDir.x * dx + this.vMoveDir.z * dz > 0.5 * Math.hypot(dx, dz)) this.rideZip(line);
+    }
+  }
+
+  public rideZip(line: Zipline): void {
+    this.zip = line;
+    this.zipT = 0;
+    this.zipSpeed = 5;
+    this.isGrounded = false;
+    this.isSlamming = this.isDashing = false;
+    this.dashTimer = 0;
+    this.lastZipEvent = true;
+  }
+
+  public get onZip(): boolean {
+    return this.zip !== null;
+  }
+
+  private updateZip(dt: number, jump: boolean, hasMove: boolean, input: InputState): void {
+    const { a, b } = this.zip!;
+    const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    const dx = (b[0] - a[0]) / len;
+    const dz = (b[2] - a[2]) / len;
+    this.zipSpeed = Math.min(15, this.zipSpeed + 11 * dt);
+    this.zipT = Math.min(1, this.zipT + (this.zipSpeed * dt) / len);
+    const t = this.zipT;
+    this.position.set(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+    this.velX = dx * this.zipSpeed;
+    this.velZ = dz * this.zipSpeed;
+    this.velocityY = 0;
+    this.airAim = AIR_AIM;
+    const aiming = input.fireHeld || this.isAiming;
+    const face = aiming ? Math.atan2(this.vForward.x, this.vForward.z) : Math.atan2(dx, dz);
+    this.rig.root.rotation.y = this.lerpAngle(this.rig.root.rotation.y, face, dt * 14);
+    if (!jump && t < 1) return;
+    this.zip = null;
+    this.zipWait = 1;
+    this.airJumpsLeft = AIR_JUMPS;
+    if (!jump) return;
+    this.velocityY = 8.4;
+    this.lastDoubleJumpEvent = true;
+    if (hasMove) {
+      this.velX = this.vMoveDir.x * 9;
+      this.velZ = this.vMoveDir.z * 9;
     }
   }
 
@@ -605,7 +832,7 @@ export class PlayerController {
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
       // Si el jugador está caminando sobre el techo/terraza (y >= c.maxY - 0.15), NO colisiona con ese edificio!
-      if (y >= c.maxY - 0.15) continue;
+      if (y >= c.maxY - 0.15 || y + 1.7 < c.minY) continue;
       if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
         return true;
       }

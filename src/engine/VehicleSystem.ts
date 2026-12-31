@@ -21,14 +21,26 @@ export interface DrivableVehicle {
   passengerCapacity: number;
   /** Id del jugador remoto que lo maneja; vacío si está libre */
   driver: string;
+  /** Id del jugador que va atrás y dispara; vacío si el puesto está libre */
+  co: string;
+  /** El dueño va atrás y maneja un aliado */
+  back: boolean;
   netPos: THREE.Vector3;
   netRot: number;
 }
+
+/** Vuelta a la manzana que da el aliado cuando maneja él */
+const LOOP = [[-30, -36], [30, -36], [30, 36], [-30, 36]] as const;
 
 export class VehicleSystem {
   public readonly group = new THREE.Group();
   private vehicles: DrivableVehicle[] = [];
   private activeVehicle: DrivableVehicle | null = null;
+  /** Vehículo de otro jugador en el que voy de copiloto */
+  public ridden: DrivableVehicle | null = null;
+  private leg = 0;
+  private stuck = 0;
+  private reverse = 0;
   private readonly vCamTarget = new THREE.Vector3();
 
   public spawnAll(spawns: Array<{ x: number; z: number; rotY: number; kind: VehicleKind }>): void {
@@ -60,8 +72,10 @@ export class VehicleSystem {
         rotY: sp.rotY,
         speed: 0,
         maxSpeed: sp.kind === 'tricimoto' ? 18.5 : sp.kind === 'pickup' ? 19 : 22.5,
-        passengerCapacity: sp.kind === 'tricimoto' ? 2 : sp.kind === 'pickup' ? 2 : 0,
+        passengerCapacity: sp.kind === 'tricimoto' ? 2 : sp.kind === 'pickup' ? 2 : 1,
         driver: '',
+        co: '',
+        back: false,
         netPos: new THREE.Vector3(sp.x, 0, sp.z),
         netRot: sp.rotY,
       });
@@ -75,6 +89,17 @@ export class VehicleSystem {
     }
     this.vehicles = [];
     this.activeVehicle = null;
+    this.ridden = null;
+  }
+
+  /** El vehículo en el que va el jugador, maneje él o no */
+  public get current(): DrivableVehicle | null {
+    return this.activeVehicle ?? this.ridden;
+  }
+
+  /** Va en el asiento de atrás, con las manos libres para disparar */
+  public get riding(): boolean {
+    return this.ridden !== null || Boolean(this.activeVehicle?.back);
   }
 
   public getActiveVehicle(): DrivableVehicle | null {
@@ -85,7 +110,7 @@ export class VehicleSystem {
     let best: DrivableVehicle | null = null;
     let bestD = maxDist * maxDist;
     for (const v of this.vehicles) {
-      if (v.driver) continue;
+      if (v.driver && v.co) continue; // sin puesto libre
       const dx = v.pos.x - x;
       const dz = v.pos.z - z;
       const d = dx * dx + dz * dz;
@@ -137,9 +162,9 @@ export class VehicleSystem {
         localY = 0.72;
       }
     } else {
-      localZ = -0.15;
+      localZ = seat === 'driver' ? 0.02 : -0.56;
       localX = 0;
-      localY = 0.55;
+      localY = seat === 'driver' ? 0.36 : 0.44;
     }
 
     out.set(
@@ -150,9 +175,12 @@ export class VehicleSystem {
     return out;
   }
 
-  public setRemote(index: number, x: number, y: number, z: number, rot: number, driver: string): void {
+  public setRemote(index: number, x: number, y: number, z: number, rot: number, driver: string, co = '', back = false): void {
     const v = this.vehicles[index];
-    if (!v || v === this.activeVehicle) return;
+    if (!v) return;
+    v.co = co;
+    if (v === this.activeVehicle) return;
+    v.back = back;
     v.driver = driver;
     v.netPos.set(x, y, z);
     v.netRot = rot;
@@ -163,8 +191,17 @@ export class VehicleSystem {
     return undefined;
   }
 
+  public withRider(id: string): DrivableVehicle | undefined {
+    for (const v of this.vehicles) if (v.co === id) return v;
+    return undefined;
+  }
+
+  public indexOf(v: DrivableVehicle): number {
+    return this.vehicles.indexOf(v);
+  }
+
   public releaseAll(): void {
-    for (const v of this.vehicles) v.driver = '';
+    for (const v of this.vehicles) v.driver = v.co = '';
   }
 
   public follow(dt: number): void {
@@ -175,6 +212,7 @@ export class VehicleSystem {
         v.netRot = v.rotY;
         continue;
       }
+      if (v.driver) v.speed = THREE.MathUtils.damp(v.speed, v.pos.distanceTo(v.netPos) * 10, 4, dt);
       if (v.pos.distanceToSquared(v.netPos) > 400) v.pos.copy(v.netPos);
       else v.pos.lerp(v.netPos, k);
       const turn = v.netRot - v.rotY;
@@ -186,29 +224,92 @@ export class VehicleSystem {
 
   public enterVehicle(v: DrivableVehicle): void {
     this.activeVehicle = v;
+    v.back = false;
+    v.co = '';
   }
 
   public exitVehicle(colliders: BoxCollider[] = [], surfaces: WalkableSurface[] = []): THREE.Vector3 | null {
-    if (!this.activeVehicle) return null;
-    const v = this.activeVehicle;
-    v.speed = 0;
-    v.netPos.copy(v.pos);
-    v.netRot = v.rotY;
+    const v = this.current;
+    if (!v) return null;
+    if (v === this.activeVehicle) {
+      v.speed = 0;
+      v.netPos.copy(v.pos);
+      v.netRot = v.rotY;
+    }
+    v.back = false;
     const exitPos = new THREE.Vector3(
       v.pos.x + Math.cos(v.rotY) * 2.0,
       v.pos.y + 0.1,
       v.pos.z - Math.sin(v.rotY) * 2.0,
     );
     unstick(exitPos, 0.42, colliders, surfaces);
-    this.activeVehicle = null;
+    this.activeVehicle = this.ridden = null;
     return exitPos;
+  }
+
+  /** Cuando maneja, el aliado sigue la calle, frena en las curvas y rodea lo que estorba */
+  public autopilot(dt: number, input: InputState, colliders: BoxCollider[]): void {
+    const v = this.activeVehicle;
+    if (!v) return;
+    const slow = input.aimHeld ? 0.55 : 1; // más despacio mientras apuntas
+    let [tx, tz] = LOOP[this.leg];
+    if (Math.hypot(tx - v.pos.x, tz - v.pos.z) < 6) {
+      this.leg = (this.leg + 1) % LOOP.length;
+      [tx, tz] = LOOP[this.leg];
+    }
+    const want = Math.atan2(tx - v.pos.x, tz - v.pos.z);
+    let best = 0;
+    let bestCost = Infinity;
+    const r = v.kind === 'moto' ? 0.95 : 1.2;
+    for (let i = -4; i <= 4; i++) {
+      const a = v.rotY + i * 0.24;
+      let free = 0;
+      while (free < 11 && !this.collides(v.pos.x + Math.sin(a) * (free + 2), v.pos.z + Math.cos(a) * (free + 2), r, colliders)) free += 1.5;
+      const off = Math.abs(Math.atan2(Math.sin(want - a), Math.cos(want - a)));
+      const cost = off * 3 + (11 - free) * 0.9 + Math.abs(i) * 0.06;
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = i * 0.24;
+      }
+    }
+    // Si el destino quedó atrás, gira hacia él aunque ninguna salida apunte allí
+    const turn = Math.atan2(Math.sin(want - v.rotY), Math.cos(want - v.rotY));
+    if (Math.abs(turn) > 1.3 && bestCost < 12) best = Math.sign(turn);
+    this.stuck = Math.abs(v.speed) < 1.2 ? this.stuck + dt : 0;
+    if (this.stuck > 0.9) {
+      this.reverse = 0.9;
+      this.stuck = 0;
+    }
+    this.reverse = Math.max(0, this.reverse - dt);
+    const top = (Math.abs(best) > 0.4 ? 7 : 12.5) * slow;
+    input.moveX = THREE.MathUtils.clamp(-best * 2.2, -1, 1);
+    input.moveZ = this.reverse > 0 ? -1 : v.speed > top ? (v.speed > top + 2 ? -0.6 : 0) : 1;
+  }
+
+  /** El aliado toma el volante: arranca hacia la esquina que le queda de frente */
+  public startAutopilot(): void {
+    const v = this.activeVehicle!;
+    v.back = true;
+    this.stuck = this.reverse = 0;
+    let best = Infinity;
+    LOOP.forEach(([x, z], i) => {
+      const d = Math.hypot(x - v.pos.x, z - v.pos.z);
+      const off = Math.atan2(x - v.pos.x, z - v.pos.z) - v.rotY;
+      const cost = d * (1.6 - Math.cos(off));
+      // Solo esquinas que comparten calle con el vehículo, para no cruzar la manzana
+      const sameStreet = Math.min(Math.abs(x - v.pos.x), Math.abs(z - v.pos.z)) < 9;
+      if (cost + (sameStreet ? 0 : 200) < best) {
+        best = cost + (sameStreet ? 0 : 200);
+        this.leg = i;
+      }
+    });
   }
 
   public updateDriving(
     dt: number,
     input: InputState,
     colliders: BoxCollider[],
-    camera: THREE.PerspectiveCamera,
+    camera: THREE.PerspectiveCamera | null,
     surfaces: WalkableSurface[] = [],
   ): THREE.Vector3 | null {
     if (!this.activeVehicle) return null;
@@ -246,6 +347,7 @@ export class VehicleSystem {
     v.mesh.position.copy(v.pos);
     v.mesh.rotation.y = v.rotY;
 
+    if (!camera) return v.pos; // de copiloto manda la mira
     // Cámara vehicular ágil (un poco más cercana en Tricimoto para ver a tu equipo atrás!)
     const camBack = v.kind === 'tricimoto' ? 6.2 : 7.6;
     const camUp = v.kind === 'tricimoto' ? 3.2 : 3.7;
@@ -432,32 +534,41 @@ export class VehicleSystem {
     return g;
   }
 
+  /** Moto de barrio con asiento largo para dos */
   private buildMotoMesh(): THREE.Group {
     const g = new THREE.Group();
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.54, 0.58, 1.92),
-      new THREE.MeshLambertMaterial({ color: '#dc2626' }),
-    );
-    frame.position.y = 0.7;
-    const seat = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.18, 0.88),
-      new THREE.MeshLambertMaterial({ color: '#111827' }),
-    );
-    seat.position.set(0, 1.02, -0.25);
-    const handle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.84, 0.08, 0.08),
-      new THREE.MeshLambertMaterial({ color: '#94a3b8' }),
-    );
-    handle.position.set(0, 1.18, 0.62);
-    g.add(frame, seat, handle);
-
-    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.2, 8);
-    wheelGeo.rotateZ(Math.PI / 2);
-    const wheelMat = new THREE.MeshLambertMaterial({ color: '#0f172a' });
-    for (const wz of [-0.7, 0.7]) {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
-      w.position.set(0, 0.34, wz);
-      g.add(w);
+    const mats = { red: '#dc2626', dark: '#111827', steel: '#94a3b8', lamp: '#fef9c3', tail: '#ef4444' };
+    const mat = Object.fromEntries(Object.entries(mats).map(([k, color]) => [k, new THREE.MeshLambertMaterial({ color })])) as unknown as Record<keyof typeof mats, THREE.Material>;
+    const box = (m: keyof typeof mats, w: number, h: number, d: number, x: number, y: number, z: number, rx = 0) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat[m]);
+      b.position.set(x, y, z);
+      b.rotation.x = rx;
+      g.add(b);
+    };
+    box('dark', 0.3, 0.34, 0.5, 0, 0.5, 0.06); // motor
+    box('steel', 0.36, 0.12, 0.3, 0, 0.55, 0.08);
+    box('red', 0.34, 0.26, 0.52, 0, 0.82, 0.3, 0.12); // tanque
+    box('dark', 0.34, 0.11, 0.98, 0, 0.8, -0.38, 0.04); // asiento para dos
+    box('red', 0.26, 0.16, 0.5, 0, 0.7, -0.62, 0.16);
+    box('tail', 0.18, 0.08, 0.05, 0, 0.8, -0.9);
+    box('steel', 0.07, 0.07, 0.36, 0, 0.92, -0.92); // agarradera
+    for (const s of [-1, 1]) {
+      box('steel', 0.05, 0.78, 0.06, s * 0.13, 0.66, 0.7, -0.38); // horquilla
+      box('dark', 0.24, 0.05, 0.06, s * 0.3, 1.1, 0.5); // manubrio
+      box('dark', 0.16, 0.04, 0.09, s * 0.22, 0.42, -0.42); // estribos
+      box('dark', 0.1, 0.07, 0.02, s * 0.36, 1.26, 0.5); // espejos
+    }
+    box('steel', 0.09, 0.1, 0.78, 0.2, 0.36, -0.48, 0.1); // escape
+    box('red', 0.24, 0.05, 0.42, 0, 0.72, 0.86, 0.15); // guardafango
+    box('lamp', 0.2, 0.18, 0.08, 0, 0.98, 0.68);
+    const tire = new THREE.CylinderGeometry(0.34, 0.34, 0.15, 14).rotateZ(Math.PI / 2);
+    const rim = new THREE.CylinderGeometry(0.2, 0.2, 0.17, 10).rotateZ(Math.PI / 2);
+    for (const z of [-0.72, 0.86]) {
+      for (const [geo, m] of [[tire, mat.dark], [rim, mat.steel]] as const) {
+        const w = new THREE.Mesh(geo, m);
+        w.position.set(0, 0.34, z);
+        g.add(w);
+      }
     }
     return g;
   }

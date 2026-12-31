@@ -108,6 +108,11 @@ export class GlooWallSystem {
     return this.walls.map((w) => w.mesh);
   }
 
+  /** Paredes dentro del alcance de una explosión */
+  public wallsNear(x: number, z: number, radius: number): string[] {
+    return this.walls.filter((w) => Math.hypot(w.mesh.position.x - x, w.mesh.position.z - z) < radius).map((w) => w.id);
+  }
+
   public damageWall(glooId: string, amount: number, mapColliders: BoxCollider[]): boolean {
     const idx = this.walls.findIndex((w) => w.id === glooId);
     if (idx < 0) return false;

@@ -1,4 +1,11 @@
+import './touch.css';
 import { InputState } from '../engine/PlayerController';
+import { ControlEditor } from './ControlEditor';
+
+/** Qué mandos tienen sentido ahora: a pie, en el aire, conduciendo o de copiloto */
+export type ControlContext = 'foot' | 'air' | 'drive' | 'ride';
+
+const $ = (id: string): HTMLElement => document.getElementById(id)!;
 
 export class TouchControls {
   private keys = new Set<string>();
@@ -19,6 +26,10 @@ export class TouchControls {
   private crouchToggle = false;
   private proneToggle = false;
   private aimToggle = false;
+  private aimStage = 0;
+  /** Cuántos aumentos tiene el arma en mano (0 = mira normal) */
+  private zoomLevels = 0;
+  private zoomStep = 0;
   private leanTouch: -1 | 0 | 1 = 0;
   private touchFireRight = false;
   private touchFireLeft = false;
@@ -44,14 +55,19 @@ export class TouchControls {
   private joystickOrigin = { x: 0, y: 0 };
   private lookTouchId: number | null = null;
   private lastLookTouch = { x: 0, y: 0 };
-  private fireDragTouchId: number | null = null;
-  private lastFireDragTouch = { x: 0, y: 0 };
+  /** Correr: el pulgar empujado hasta el borde del joystick */
+  private touchSprint = false;
+  /** Suelta cada botón que siga pisado (fin de partida, regreso, ajustes) */
+  private readonly releases: Array<() => void> = [];
 
   private enabled = false;
   /** Sensibilidad elegida en el lobby; se recuerda en este celular */
   private touchSens = 1;
+  private aimSens = 1;
   private touchModeVisible = false;
-  private rotateDismissed = false;
+  private context: ControlContext = 'foot';
+  private canSwap = false;
+  private readonly editor = new ControlEditor(() => this.releaseAll());
 
   private readonly touchRootEl = document.getElementById('touch-controls')!;
   private readonly pcHelpEl = document.getElementById('pc-controls-hint')!;
@@ -69,59 +85,112 @@ export class TouchControls {
       ('ontouchstart' in window && navigator.maxTouchPoints > 0);
     this.setTouchModeVisible(isTouchDevice);
 
-    document.getElementById('btn-toggle-touch')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.setTouchModeVisible(!this.touchModeVisible);
-    });
-
-    document.getElementById('btn-fullscreen')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.requestLandscapeFullscreen();
-    });
-
-    document.getElementById('btn-rotate-fullscreen')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.requestLandscapeFullscreen();
-    });
-
-    document.getElementById('btn-rotate-dismiss')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.rotateDismissed = true;
-      this.rotateOverlayEl.classList.add('hidden');
-    });
+    $('btn-toggle-touch').addEventListener('click', () => this.setTouchModeVisible(!this.touchModeVisible));
+    $('btn-fullscreen').addEventListener('click', () => void this.requestLandscapeFullscreen());
+    $('btn-rotate-fullscreen').addEventListener('click', () => void this.requestLandscapeFullscreen());
 
     window.addEventListener('resize', () => this.checkOrientation());
     window.addEventListener('orientationchange', () => this.checkOrientation());
 
-    this.bindSensitivity();
+    this.bindSettings();
     this.bindKeyboardMouse();
     this.bindTouch();
   }
 
-  private bindSensitivity(): void {
-    const select = document.getElementById('sens-select') as HTMLSelectElement | null;
-    if (!select) return;
-    try {
-      const saved = localStorage.getItem('suburb_city_sens');
-      if (saved && Array.from(select.options).some((o) => o.value === saved)) select.value = saved;
-    } catch {
-      // Sin almacenamiento: se usa la media
-    }
-    const apply = () => {
-      this.touchSens = Number(select.value) || 1;
-      try {
-        localStorage.setItem('suburb_city_sens', select.value);
-      } catch {
-        // No se pudo guardar; vale para esta visita
-      }
+  private bindSettings(): void {
+    const modal = $('settings-modal');
+    const open = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.releaseAll();
+      if (document.pointerLockElement) document.exitPointerLock();
+      $('btn-exit-lobby').classList.toggle('hidden', !this.enabled);
+      modal.classList.remove('hidden');
     };
-    select.addEventListener('change', apply);
-    this.touchSens = Number(select.value) || 1;
+    for (const id of ['btn-menu', 'btn-settings']) {
+      $(id).addEventListener('touchstart', open);
+      $(id).addEventListener('click', open);
+    }
+    for (const id of ['btn-close-settings', 'btn-exit-lobby', 'btn-open-stats']) {
+      $(id).addEventListener('click', () => modal.classList.add('hidden'));
+    }
+    $('btn-edit-controls').addEventListener('click', () => {
+      modal.classList.add('hidden');
+      this.setTouchModeVisible(true);
+      this.editor.open();
+    });
+    const slider = (id: string, key: string, set: (v: number) => void) => {
+      const el = $(id) as HTMLInputElement;
+      try {
+        el.value = localStorage.getItem(key) ?? '1';
+      } catch {
+        // Sin almacenamiento: se usa la media
+      }
+      const apply = () => {
+        set(Number(el.value) || 1);
+        el.previousElementSibling!.textContent = `${Math.round(Number(el.value) * 100)}%`;
+        try {
+          localStorage.setItem(key, el.value);
+        } catch {
+          // No se pudo guardar; vale para esta visita
+        }
+      };
+      el.addEventListener('input', apply);
+      apply();
+    };
+    slider('sens-look', 'suburb_city_sens', (v) => (this.touchSens = v));
+    slider('sens-aim', 'suburb_city_sens_aim', (v) => (this.aimSens = v));
+  }
+
+  /** Muestra solo los botones que sirven en este momento */
+  public setContext(ctx: ControlContext): void {
+    if (ctx === this.context) return;
+    this.context = ctx;
+    this.touchRootEl.dataset.ctx = ctx;
+    document.getElementById('tbtn-drone')!.classList.toggle('hidden', ctx === 'drive' || ctx === 'ride');
+    for (const r of this.releases) r(); // el joystick sigue: aterrizar no corta la carrera
+  }
+
+  /** Hay un aliado a bordo con quien cambiar de puesto */
+  public setCanSwap(on: boolean): void {
+    if (this.canSwap === on) return;
+    this.canSwap = on;
+    this.touchRootEl.classList.toggle('can-swap', on);
+  }
+
+  private addLook(dx: number, dy: number): void {
+    const k = this.touchSens * (this.aimToggle ? this.aimSens : 1);
+    this.touchLookX += dx * 1.75 * k;
+    this.touchLookY += dy * 1.45 * k;
+  }
+
+  /** Levanta todos los dedos: ningún botón puede quedarse pisado */
+  private releaseAll(): void {
+    this.keys.clear();
+    this.mouseFire = this.rightMouseDown = this.leftDragActive = false;
+    this.joystickTouchId = this.lookTouchId = null;
+    this.touchMoveX = this.touchMoveZ = 0;
+    this.touchSprint = this.autoSprintLocked = false;
+    for (const r of this.releases) r();
+    this.touchFireLeft = this.touchFireRight = this.fireQueued = false;
+    this.throwHeld = this.throwReleaseQueued = false;
+    this.knobEl.style.transform = '';
+    this.sprintLockEl.classList.remove('active');
+    this.joyBase.classList.remove('on');
+  }
+
+  /** El arma cambió: la mira empieza apagada y, si es telescópica, MIRA pasa por cada aumento */
+  public setZoomLevels(n: number): void {
+    this.zoomLevels = n;
+    this.aimStage = 0;
+    this.aimToggle = false;
+    this.syncStanceButtons();
   }
 
   public setTouchModeVisible(visible: boolean): void {
     this.touchModeVisible = visible;
     this.touchRootEl.classList.toggle('hidden', !visible);
+    document.body.classList.toggle('touch', visible);
     this.pcHelpEl.classList.toggle('hidden', visible);
     this.checkOrientation();
   }
@@ -132,36 +201,16 @@ export class TouchControls {
     if (active && this.touchModeVisible) void this.requestLandscapeFullscreen();
     this.checkOrientation();
     if (!active) {
-      this.keys.clear();
-      this.mouseFire = false;
-      this.rightMouseDown = false;
-      this.leftDragActive = false;
-      this.touchFireRight = false;
-      this.touchFireLeft = false;
-      this.autoSprintLocked = false;
-      this.sprintToggle = false;
-      this.aimToggle = false;
-      this.touchMoveX = 0;
-      this.touchMoveZ = 0;
-      // Soltar dedos y posturas: si no, la siguiente partida empieza con el joystick bloqueado
-      this.joystickTouchId = null;
-      this.lookTouchId = null;
-      this.fireDragTouchId = null;
-      this.crouchToggle = false;
-      this.proneToggle = false;
+      this.releaseAll();
+      this.sprintToggle = this.crouchToggle = this.proneToggle = this.aimToggle = false;
+      this.aimStage = 0;
       this.leanTouch = 0;
       this.jumpQueued = this.jumpEdgeQueued = this.dashQueued = false;
       this.interactQueued = this.reloadQueued = this.medkitQueued = false;
       this.glooQueued = this.swapWeaponQueued = this.droneQueued = false;
-      this.throwHeld = false;
-      this.throwReleaseQueued = false;
       this.cycleThrowableQueued = false;
-      document.querySelectorAll('.tbtn.firing').forEach((b) => b.classList.remove('firing'));
       this.syncStanceButtons();
-      this.knobEl.style.transform = 'translate(0px, 0px)';
-      this.sprintLockEl.classList.remove('active');
       this.crosshairEl.classList.remove('ads');
-      this.rotateOverlayEl.classList.add('hidden');
       if (document.pointerLockElement === this.gameCanvas) {
         document.exitPointerLock?.();
       }
@@ -197,6 +246,7 @@ export class TouchControls {
       this.keys.has('ShiftLeft') ||
       this.keys.has('ShiftRight') ||
       this.sprintToggle ||
+      this.touchSprint ||
       this.autoSprintLocked;
 
     this.crosshairEl.classList.toggle('ads', aimHeld);
@@ -224,6 +274,7 @@ export class TouchControls {
       glooPressed: this.glooQueued,
       swapWeaponPressed: this.swapWeaponQueued,
       droneTogglePressed: this.droneQueued,
+      zoomStep: this.zoomStep,
       throwHeld: this.throwHeld || this.keys.has('KeyT'),
       throwRelease: this.throwReleaseQueued,
       cycleThrowablePressed: this.cycleThrowableQueued,
@@ -255,11 +306,19 @@ export class TouchControls {
     this.droneQueued = false;
     this.throwReleaseQueued = false;
     this.cycleThrowableQueued = false;
+    this.zoomStep = 0;
 
     return input;
   }
 
   /** Sale de agachado suavemente al terminar un deslizamiento (Slide). */
+  public clearAim(): void {
+    this.aimStage = 0;
+    this.aimToggle = false;
+    this.leanTouch = 0;
+    this.syncStanceButtons();
+  }
+
   public clearCrouch(): void {
     if (!this.crouchToggle) return;
     this.crouchToggle = false;
@@ -286,18 +345,14 @@ export class TouchControls {
   }
 
   private checkOrientation(): void {
-    if (!this.enabled || !this.touchModeVisible || this.rotateDismissed) {
-      this.rotateOverlayEl.classList.add('hidden');
-      return;
-    }
-    const isPortrait = window.innerHeight > window.innerWidth;
-    this.rotateOverlayEl.classList.toggle('hidden', !isPortrait);
+    // Siempre horizontal, también en el menú
+    this.rotateOverlayEl.classList.toggle('hidden', !this.touchModeVisible || window.innerHeight <= window.innerWidth);
   }
 
   private syncStanceButtons(): void {
-    document.getElementById('tbtn-crouch')?.classList.toggle('active', this.crouchToggle);
-    document.getElementById('tbtn-prone')?.classList.toggle('active', this.proneToggle);
-    document.getElementById('tbtn-sprint')?.classList.toggle('active', this.sprintToggle || this.autoSprintLocked);
+    document.getElementById('tbtn-crouch')?.classList.toggle('active', this.crouchToggle || this.proneToggle);
+    $('tbtn-crouch').dataset.n = this.proneToggle ? 'SUELO' : '';
+    this.touchRootEl.classList.toggle('aiming', this.aimToggle);
     document.getElementById('tbtn-aim')?.classList.toggle('active', this.aimToggle);
     document.getElementById('tbtn-lean-l')?.classList.toggle('active', this.leanTouch === -1);
     document.getElementById('tbtn-lean-r')?.classList.toggle('active', this.leanTouch === 1);
@@ -305,7 +360,7 @@ export class TouchControls {
 
   private isInteractiveUiTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false;
-    return Boolean(target.closest('button, input, select, a, #lobby-screen, #victory-modal, #rotate-landscape-overlay'));
+    return Boolean(target.closest('button, input, select, a, #lobby-screen, #victory-modal, #settings-modal, #mando-editor, #rotate-landscape-overlay'));
   }
 
   private bindKeyboardMouse(): void {
@@ -361,6 +416,14 @@ export class TouchControls {
       this.leftDragActive = false;
     });
 
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.enabled && e.deltaY !== 0) this.zoomStep = e.deltaY < 0 ? 1 : -1;
+      },
+      { passive: true },
+    );
+
     window.addEventListener('contextmenu', (e) => {
       if (this.enabled) e.preventDefault();
     });
@@ -399,8 +462,9 @@ export class TouchControls {
       if (!this.enabled) return;
 
       if (document.pointerLockElement === this.gameCanvas) {
-        this.mouseLookX += e.movementX * 1.15;
-        this.mouseLookY += e.movementY * 1.05;
+        const k = this.touchSens * (this.rightMouseDown ? this.aimSens : 1);
+        this.mouseLookX += e.movementX * 1.15 * k;
+        this.mouseLookY += e.movementY * 1.05 * k;
       } else if (this.rightMouseDown || this.leftDragActive) {
         const dx = e.clientX - this.lastMousePos.x;
         const dy = e.clientY - this.lastMousePos.y;
@@ -412,285 +476,222 @@ export class TouchControls {
   }
 
   private bindTouch(): void {
-    // 1. Joystick FLOTANTE izquierdo + Auto-Sprint Lock (estilo Free Fire)
-    this.joyZone.addEventListener(
+    // Joystick flotante: nace donde cae el pulgar
+    const joy = this.joyZone;
+    joy.addEventListener(
       'touchstart',
       (e) => {
         if (!this.enabled || this.joystickTouchId !== null) return;
         const t = e.changedTouches[0];
         this.joystickTouchId = t.identifier;
-        const rect = this.joyZone.getBoundingClientRect();
+        const rect = joy.getBoundingClientRect();
         this.joystickOrigin = { x: t.clientX, y: t.clientY };
-        // Posicionar base flotante donde cayó el pulgar
-        const localX = Math.max(52, Math.min(rect.width - 52, t.clientX - rect.left));
-        const localY = Math.max(52, Math.min(rect.height - 52, t.clientY - rect.top));
-        this.joyBase.style.left = `${localX}px`;
-        this.joyBase.style.top = `${localY}px`;
+        this.joyBase.style.left = `${t.clientX - rect.left}px`;
+        this.joyBase.style.top = `${t.clientY - rect.top}px`;
+        this.joyBase.classList.add('on');
         this.autoSprintLocked = false;
-        this.sprintLockEl.classList.remove('active');
         this.updateJoystick(t.clientX, t.clientY);
       },
       { passive: true },
     );
-
-    this.joyZone.addEventListener(
+    joy.addEventListener(
       'touchmove',
       (e) => {
-        if (!this.enabled || this.joystickTouchId === null) return;
         for (const t of Array.from(e.changedTouches)) {
-          if (t.identifier === this.joystickTouchId) {
-            this.updateJoystick(t.clientX, t.clientY);
-          }
+          if (t.identifier === this.joystickTouchId) this.updateJoystick(t.clientX, t.clientY);
         }
       },
       { passive: true },
     );
-
     const endJoystick = (e: TouchEvent) => {
       for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === this.joystickTouchId) {
-          this.joystickTouchId = null;
-          if (!this.autoSprintLocked) {
-            this.touchMoveX = 0;
-            this.touchMoveZ = 0;
-            this.knobEl.style.transform = 'translate(0px, 0px)';
-          } else {
-            this.touchMoveX = 0;
-            this.touchMoveZ = 1;
-            this.knobEl.style.transform = 'translate(0px, -42px)';
-          }
-        }
+        if (t.identifier !== this.joystickTouchId) continue;
+        this.joystickTouchId = null;
+        this.touchMoveX = this.touchMoveZ = 0;
+        this.touchSprint = false;
+        this.knobEl.style.transform = this.autoSprintLocked ? 'translate(0, -42px)' : '';
+        this.joyBase.classList.toggle('on', this.autoSprintLocked);
+        this.joyBase.style.left = this.joyBase.style.top = ''; // vuelve a su sitio de descanso
       }
     };
-    this.joyZone.addEventListener('touchend', endJoystick);
-    this.joyZone.addEventListener('touchcancel', endJoystick);
+    joy.addEventListener('touchend', endJoystick);
+    joy.addEventListener('touchcancel', endJoystick);
 
-    // 2. Zona derecha de giro de cámara 360° libre
+    // Toda la mitad derecha gira la cámara
+    let last = { x: 0, y: 0 };
     this.lookZone.addEventListener(
       'touchstart',
       (e) => {
         if (!this.enabled || this.lookTouchId !== null) return;
         const t = e.changedTouches[0];
         this.lookTouchId = t.identifier;
-        this.lastLookTouch = { x: t.clientX, y: t.clientY };
+        last = { x: t.clientX, y: t.clientY };
       },
       { passive: true },
     );
-
     this.lookZone.addEventListener(
       'touchmove',
       (e) => {
-        if (!this.enabled || this.lookTouchId === null) return;
         for (const t of Array.from(e.changedTouches)) {
-          if (t.identifier === this.lookTouchId) {
-            this.touchLookX += (t.clientX - this.lastLookTouch.x) * 1.8 * this.touchSens;
-            this.touchLookY += (t.clientY - this.lastLookTouch.y) * 1.45 * this.touchSens;
-            this.lastLookTouch = { x: t.clientX, y: t.clientY };
-          }
+          if (t.identifier !== this.lookTouchId) continue;
+          this.addLook(t.clientX - last.x, t.clientY - last.y);
+          last = { x: t.clientX, y: t.clientY };
         }
       },
       { passive: true },
     );
-
     const endLook = (e: TouchEvent) => {
-      for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === this.lookTouchId) {
-          this.lookTouchId = null;
-        }
-      }
+      for (const t of Array.from(e.changedTouches)) if (t.identifier === this.lookTouchId) this.lookTouchId = null;
     };
     this.lookZone.addEventListener('touchend', endLook);
     this.lookZone.addEventListener('touchcancel', endLook);
 
-    // 3. Botón de Disparo DERECHO con Drag-to-Aim (dispara + gira/sube la mira con el mismo dedo, sello de Free Fire)
-    const fireRightBtn = document.getElementById('tbtn-fire')!;
-    fireRightBtn.addEventListener('touchstart', (e) => {
-      e.preventDefault();
+    // Botones. Disparar y lanzar se mantienen; los demás actúan al tocar
+    const fire = (side: 'touchFireLeft' | 'touchFireRight') =>
+      [() => (this[side] = this.fireQueued = true), () => (this[side] = false)] as const;
+    this.bindButton('tbtn-fire', ...fire('touchFireRight'), 0);
+    this.bindButton('tbtn-fire-left', ...fire('touchFireLeft'), 0);
+    this.bindButton('tbtn-throw', () => (this.throwHeld = true), () => {
+      if (this.throwHeld) this.throwReleaseQueued = true;
+      this.throwHeld = false;
+    }, 0);
+
+    this.bindButton('tbtn-jump', () => (this.jumpQueued = this.jumpEdgeQueued = true));
+    this.bindButton('tbtn-dash', () => (this.dashQueued = true));
+    this.bindButton('btn-use-dash', () => (this.dashQueued = true));
+    this.bindButton('tbtn-reload', () => (this.reloadQueued = true));
+    this.bindButton('tbtn-gloo', () => (this.glooQueued = true));
+    this.bindButton('btn-use-gloo', () => (this.glooQueued = true));
+    this.bindButton('tbtn-drone', () => (this.droneQueued = true));
+    this.bindButton('tbtn-seat', () => (this.droneQueued = true)); // en un vehículo, el dron es cambiar de puesto
+    this.bindButton('btn-use-medkit', () => (this.medkitQueued = true));
+    this.bindButton('hud-action-prompt', () => (this.interactQueued = true));
+
+    const lean = (d: -1 | 1) => () => {
+      this.leanTouch = this.leanTouch === d ? 0 : d;
+      this.syncStanceButtons();
+    };
+    this.bindButton('tbtn-lean-l', lean(-1));
+    this.bindButton('tbtn-lean-r', lean(1));
+
+    // Un solo botón de postura: tocar agacha o levanta, mantener tira al suelo
+    let hold = 0;
+    this.bindButton('tbtn-crouch', () => {
+      if (this.proneToggle) this.proneToggle = false;
+      else {
+        this.crouchToggle = !this.crouchToggle;
+        const running = this.touchSprint || this.autoSprintLocked; // corriendo, agacharse es deslizarse
+        if (!running) {
+          hold = window.setTimeout(() => {
+            this.crouchToggle = false;
+            this.proneToggle = true;
+            this.syncStanceButtons();
+          }, 380);
+        }
+      }
+      this.syncStanceButtons();
+    }, () => clearTimeout(hold));
+
+    this.bindButton('tbtn-aim', () => {
+      if (this.zoomLevels > 1) {
+        // Francotirador: 1.er toque apunta, 2.º acerca más, 3.º baja la mira
+        this.aimStage = (this.aimStage + 1) % (this.zoomLevels + 1);
+        this.aimToggle = this.aimStage > 0;
+        this.zoomStep = this.aimStage > 1 ? 1 : -9;
+      } else this.aimToggle = !this.aimToggle;
+      if (!this.aimToggle) this.leanTouch = 0; // los botones de asomarse se esconden
+      this.syncStanceButtons();
+    });
+  }
+
+  /**
+   * Botón con su propio dedo. Si el dedo se desliza fuera de `slack` píxeles, también gira la cámara:
+   * se puede saltar, apuntar o disparar sin perder al rival de vista.
+   */
+  private bindButton(id: string, down: () => void, up?: () => void, slack = 7): void {
+    const el = $(id);
+    let finger: number | null = null;
+    let x = 0;
+    let y = 0;
+    let sliding = false;
+    let pressed = false;
+    const press = () => {
+      pressed = true;
+      el.classList.add('press');
+      down();
+    };
+    const release = () => {
+      finger = null;
+      if (!pressed) return;
+      pressed = false;
+      el.classList.remove('press');
+      up?.();
+    };
+    this.releases.push(release);
+
+    el.addEventListener('touchstart', (e) => {
+      if (e.cancelable) e.preventDefault();
       e.stopPropagation();
-      if (!this.enabled) return;
+      if (!this.enabled || finger !== null) return;
       const t = e.changedTouches[0];
-      this.fireDragTouchId = t.identifier;
-      this.lastFireDragTouch = { x: t.clientX, y: t.clientY };
-      this.touchFireRight = true;
-      fireRightBtn.classList.add('firing');
+      finger = t.identifier;
+      x = t.clientX;
+      y = t.clientY;
+      sliding = slack === 0;
+      navigator.vibrate?.(9);
+      press();
     });
-    fireRightBtn.addEventListener('touchmove', (e) => {
-      e.preventDefault();
+    el.addEventListener('touchmove', (e) => {
+      if (e.cancelable) e.preventDefault();
       for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === this.fireDragTouchId) {
-          this.touchLookX += (t.clientX - this.lastFireDragTouch.x) * 1.7 * this.touchSens;
-          this.touchLookY += (t.clientY - this.lastFireDragTouch.y) * 1.5 * this.touchSens;
-          this.lastFireDragTouch = { x: t.clientX, y: t.clientY };
-        }
+        if (t.identifier !== finger) continue;
+        const dx = t.clientX - x;
+        const dy = t.clientY - y;
+        if (!sliding && Math.hypot(dx, dy) < slack) continue;
+        if (sliding) this.addLook(dx, dy);
+        sliding = true;
+        x = t.clientX;
+        y = t.clientY;
       }
     });
-    const endFireRight = (e: TouchEvent) => {
-      for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === this.fireDragTouchId) {
-          this.fireDragTouchId = null;
-          this.touchFireRight = false;
-          fireRightBtn.classList.remove('firing');
-        }
-      }
+    const end = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) if (t.identifier === finger) release();
     };
-    fireRightBtn.addEventListener('touchend', endFireRight);
-    fireRightBtn.addEventListener('touchcancel', endFireRight);
-    fireRightBtn.addEventListener('mousedown', (e) => {
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    // Con ratón (PC con los mandos a la vista)
+    el.addEventListener('mousedown', (e) => {
       e.stopPropagation();
-      this.touchFireRight = true;
-      this.fireQueued = true;
+      if (this.enabled) press();
     });
-    fireRightBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.fireQueued = true;
-    });
-    fireRightBtn.addEventListener('mouseup', () => (this.touchFireRight = false));
-
-    // 4. Botón de Disparo IZQUIERDO secundario (para disparar con pulgar izq mientras apuntas con derecho)
-    const fireLeftBtn = document.getElementById('tbtn-fire-left')!;
-    fireLeftBtn.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!this.enabled) return;
-      this.touchFireLeft = true;
-      this.fireQueued = true;
-      fireLeftBtn.classList.add('firing');
-    });
-    const endFireLeft = () => {
-      this.touchFireLeft = false;
-      fireLeftBtn.classList.remove('firing');
-    };
-    fireLeftBtn.addEventListener('touchend', endFireLeft);
-    fireLeftBtn.addEventListener('touchcancel', endFireLeft);
-    fireLeftBtn.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-      this.touchFireLeft = true;
-      this.fireQueued = true;
-    });
-    fireLeftBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.fireQueued = true;
-    });
-    fireLeftBtn.addEventListener('mouseup', () => (this.touchFireLeft = false));
-
-    // Tocar el banner amarillo de recoger también recoge al instante (como Free Fire)
-    document.getElementById('hud-action-prompt')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.interactQueued = true;
-    });
-
-    const bindTap = (id: string, onTap: () => void) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.enabled) onTap();
-      });
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (this.enabled) onTap();
-      });
-    };
-
-    bindTap('tbtn-jump', () => {
-      this.jumpQueued = true;
-      this.jumpEdgeQueued = true;
-    });
-    bindTap('tbtn-dash', () => (this.dashQueued = true));
-    bindTap('btn-use-dash', () => (this.dashQueued = true));
-    bindTap('tbtn-lean-l', () => {
-      this.leanTouch = this.leanTouch === -1 ? 0 : -1;
-      this.syncStanceButtons();
-    });
-    bindTap('tbtn-lean-r', () => {
-      this.leanTouch = this.leanTouch === 1 ? 0 : 1;
-      this.syncStanceButtons();
-    });
-    bindTap('tbtn-crouch', () => {
-      this.crouchToggle = !this.crouchToggle;
-      if (this.crouchToggle) this.proneToggle = false;
-      this.syncStanceButtons();
-    });
-    bindTap('tbtn-prone', () => {
-      this.proneToggle = !this.proneToggle;
-      if (this.proneToggle) this.crouchToggle = false;
-      this.syncStanceButtons();
-    });
-    bindTap('tbtn-aim', () => {
-      this.aimToggle = !this.aimToggle;
-      this.syncStanceButtons();
-    });
-    bindTap('tbtn-sprint', () => {
-      this.sprintToggle = !this.sprintToggle;
-      if (!this.sprintToggle) {
-        this.autoSprintLocked = false;
-        this.sprintLockEl.classList.remove('active');
-      }
-      this.syncStanceButtons();
-    });
-    bindTap('tbtn-loot', () => (this.interactQueued = true));
-    bindTap('tbtn-reload', () => (this.reloadQueued = true));
-    bindTap('tbtn-gloo', () => (this.glooQueued = true));
-    bindTap('btn-use-gloo', () => (this.glooQueued = true));
-    bindTap('tbtn-drone', () => (this.droneQueued = true));
-    bindTap('btn-use-medkit', () => (this.medkitQueued = true));
-    bindTap('btn-use-throw', () => (this.cycleThrowableQueued = true));
-
-    // Botón táctil de lanzables (mantener para ver arco, soltar para lanzar)
-    const throwBtn = document.getElementById('tbtn-throw');
-    if (throwBtn) {
-      const startThrow = () => {
-        if (!this.enabled) return;
-        this.throwHeld = true;
-        throwBtn.classList.add('active');
-      };
-      const releaseThrow = () => {
-        if (!this.throwHeld) return;
-        this.throwHeld = false;
-        this.throwReleaseQueued = true;
-        throwBtn.classList.remove('active');
-      };
-      throwBtn.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        startThrow();
-      });
-      throwBtn.addEventListener('touchend', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        releaseThrow();
-      });
-      throwBtn.addEventListener('touchcancel', releaseThrow);
-      throwBtn.addEventListener('mousedown', (e) => {
-        e.stopPropagation();
-        startThrow();
-      });
-      throwBtn.addEventListener('mouseup', (e) => {
-        e.stopPropagation();
-        releaseThrow();
-      });
-    }
+    window.addEventListener('mouseup', () => finger === null && release());
   }
 
   private updateJoystick(clientX: number, clientY: number): void {
     const maxR = 44;
     let dx = clientX - this.joystickOrigin.x;
     let dy = clientY - this.joystickOrigin.y;
-
-    // Auto-Sprint Lock al empujar el pulgar bien hacia arriba (estilo Free Fire)
-    const lockActive = dy < -58 && Math.abs(dx) < 34;
-    this.autoSprintLocked = lockActive;
-    this.sprintLockEl.classList.toggle('active', lockActive);
-
     const dist = Math.hypot(dx, dy);
+
+    // Empujar hasta el borde hacia adelante corre; más arriba, sigue corriendo al soltar
+    this.touchSprint = dist > maxR && dy < -dist * 0.6;
+    this.autoSprintLocked = dy < -72 && Math.abs(dx) < 34;
+    this.sprintLockEl.classList.toggle('active', this.autoSprintLocked);
+
     if (dist > maxR) {
       dx = (dx / dist) * maxR;
       dy = (dy / dist) * maxR;
+      // Si el pulgar se pasa mucho, la base lo sigue: cambiar de dirección responde enseguida
+      const over = dist - 92;
+      if (over > 0) {
+        this.joystickOrigin.x += (dx / maxR) * over;
+        this.joystickOrigin.y += (dy / maxR) * over;
+      }
     }
     this.knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
-    this.touchMoveX = dx / maxR;
-    this.touchMoveZ = -dy / maxR;
-    this.syncStanceButtons();
+    // Zona muerta pequeña: apoyar el pulgar no mueve al personaje
+    const k = dist < 7 ? 0 : 1 / maxR;
+    this.touchMoveX = dx * k;
+    this.touchMoveZ = -dy * k;
   }
 }
