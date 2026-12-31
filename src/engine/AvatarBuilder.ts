@@ -25,6 +25,8 @@ export interface AvatarAnimParams {
   dashing?: boolean;
   slamming?: boolean;
   doubleJumpEdge?: boolean;
+  /** Hacia dónde apunta en vertical; positivo, abajo */
+  pitch?: number;
 }
 
 export interface AvatarRig {
@@ -115,6 +117,17 @@ export function createNameTagSprite(name: string, accent = '#22c55e', behindWall
   return sprite;
 }
 
+/** Hombro a codo y codo a mano, en metros */
+const ARM = 0.28;
+const SHOULDER = 0.238;
+
+const vHold = new THREE.Vector3();
+const vReach = new THREE.Vector3();
+const vRest = new THREE.Vector3();
+const qAim = new THREE.Quaternion();
+const qArm = new THREE.Quaternion();
+const eAim = new THREE.Euler(0, 0, 0, 'YXZ');
+
 export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
@@ -129,19 +142,20 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
     return g;
   };
   bodyGroup.add(torsoPart(appearance).mesh(mat));
-  joint(bodyGroup, headPart(appearance), 0, 1.62, 0.01);
-  const leftLeg = joint(bodyGroup, thighPart(appearance, false), -0.115, 0.76);
-  const rightLeg = joint(bodyGroup, thighPart(appearance, true), 0.115, 0.76);
+  const head = joint(bodyGroup, headPart(appearance), 0, 1.615, 0.01);
+  head.scale.setScalar(0.86); // proporción de adulto
+  const leftLeg = joint(bodyGroup, thighPart(appearance, true), -0.105, 0.76);
+  const rightLeg = joint(bodyGroup, thighPart(appearance, false), 0.105, 0.76);
   const kneeL = joint(leftLeg, shinPart(appearance), 0, -0.36);
   const kneeR = joint(rightLeg, shinPart(appearance), 0, -0.36);
-  const leftArm = joint(bodyGroup, upperArmPart(appearance), -0.295, 1.32);
-  const rightArm = joint(bodyGroup, upperArmPart(appearance), 0.295, 1.32);
-  const elbowL = joint(leftArm, forearmPart(appearance), 0, -0.26);
-  const elbowR = joint(rightArm, forearmPart(appearance), 0, -0.26);
+  const leftArm = joint(bodyGroup, upperArmPart(appearance), SHOULDER, 1.305);
+  const rightArm = joint(bodyGroup, upperArmPart(appearance), -SHOULDER, 1.305);
+  const elbowL = joint(leftArm, forearmPart(appearance), 0, -ARM);
+  const elbowR = joint(rightArm, forearmPart(appearance), 0, -ARM);
 
-  // Arma 3D en la mano derecha (origen en empuñadura, cañón +Z)
+  // Mira hacia +z, así que su derecha es -x. Arma 3D en la mano derecha (origen en empuñadura, cañón +Z)
   const blasterGroup = new THREE.Group();
-  blasterGroup.position.set(0, -0.26, 0.02);
+  blasterGroup.position.set(0, -ARM, 0.02);
   elbowR.add(blasterGroup);
   const weaponModel = new WeaponModel('m4_suburbio');
   weaponModel.root.scale.setScalar(1.18); // algo exagerada: el arma debe reconocerse de lejos
@@ -168,6 +182,8 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
   let jumpAnticipTimer = 0;
   let flipProgress = 0;
   let flipping = false;
+  let gunPitch = 0;
+  let gunYaw = 0;
 
   return {
     root,
@@ -311,7 +327,10 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
       }
       bodyGroup.rotation.z = THREE.MathUtils.damp(bodyGroup.rotation.z, bodyTargetRoll, 12, dt);
       // Head-look parcial del torso al girar cámara
-      const lookYaw = THREE.MathUtils.clamp(-(p.yawDelta ?? 0) * 6, -0.25, 0.25);
+      // Al apuntar adelanta el hombro izquierdo, como quien sabe usarla
+      const up = aiming || shooting;
+      const twoHands = weaponModel.gripZ > 0 && !freefall && !parachuting && (emote === 'none' || emote === 'tactical');
+      const lookYaw = THREE.MathUtils.clamp(-(p.yawDelta ?? 0) * 6, -0.25, 0.25) - (twoHands && !prone ? (up ? 0.45 : 0.15) : 0);
       bodyGroup.rotation.y = THREE.MathUtils.damp(bodyGroup.rotation.y, lookYaw, 10, dt);
 
       // === PIERNAS + FLEXIÓN REAL DE RODILLAS (kneeL / kneeR) ===
@@ -394,13 +413,32 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
       let elbLX = -0.22;
       let elbRX = -0.28;
 
-      if (aiming || shooting) {
+      let pitch = 0;
+      let yaw = 0;
+      if (twoHands) {
+        const run = grounded && speed > 0.15 ? strideL : 0;
+        if (prone) {
+          armRX = -2.1;
+          elbRX = -0.95;
+        } else if (up || emote === 'tactical') {
+          pitch = THREE.MathUtils.clamp(p.pitch ?? 0, -0.7, 0.6);
+          armRX = -0.3 + recoil + pitch * 0.55;
+          elbRX = -1.95 + pitch * 0.3;
+          armRZ = 0.24;
+        } else {
+          // Arma cruzada al pecho, lista: sube y baja con el paso
+          armRX = 0.34 + run * 0.1;
+          elbRX = -1.72 + run * 0.12;
+          armRZ = 0.32;
+          pitch = 0.2 + run * 0.1;
+          yaw = 0.75;
+        }
+      } else if (up) {
         armRX = -1.18 + recoil;
-        armRZ = -0.08;
+        armRZ = 0.08;
         elbRX = -0.35 + recoil * 0.5;
-        armLX = -0.92;
-        armLZ = 0.42;
-        elbLX = -0.95;
+        armLX = -0.5;
+        elbLX = -1.1;
       } else if (prone) {
         armRX = -1.2;
         armLX = -1.2;
@@ -409,45 +447,38 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
       } else if (freefall) {
         armRX = -0.55;
         armLX = -0.55;
-        armRZ = 0.85;
-        armLZ = -0.85;
+        armRZ = -0.85;
+        armLZ = 0.85;
         elbRX = -0.35;
         elbLX = -0.35;
       } else if (parachuting) {
         armRX = -2.45;
         armLX = -2.45;
-        armRZ = 0.25;
-        armLZ = -0.25;
+        armRZ = -0.25;
+        armLZ = 0.25;
         elbRX = -0.32;
         elbLX = -0.32;
       } else if (emote === 'wave') {
         armLX = -2.45;
-        armLZ = -0.35 + Math.sin(animTime * 11) * 0.38;
+        armLZ = 0.35 + Math.sin(animTime * 11) * 0.38;
         elbLX = -0.45 + Math.sin(animTime * 11) * 0.2;
         armRX = -0.32;
         elbRX = -0.55;
       } else if (emote === 'booyah') {
         const pump = Math.sin(animTime * 13) * 0.24;
         armLX = -2.65 + pump;
-        armLZ = -0.32;
+        armLZ = 0.32;
         elbLX = -0.3;
         armRX = -2.55 - pump;
-        armRZ = 0.32;
+        armRZ = -0.32;
         elbRX = -0.35;
-      } else if (emote === 'tactical') {
-        armRX = -1.18;
-        armRZ = -0.08;
-        elbRX = -0.35;
-        armLX = -0.92;
-        armLZ = 0.42;
-        elbLX = -0.95;
       } else if (emote === 'dance') {
         const groove = Math.sin(animTime * 7.2);
         armLX = -0.95 + groove * 0.65;
-        armLZ = -0.45 - Math.abs(groove) * 0.25;
+        armLZ = 0.45 + Math.abs(groove) * 0.25;
         elbLX = -0.95;
         armRX = -0.95 - groove * 0.65;
-        armRZ = 0.45 + Math.abs(groove) * 0.25;
+        armRZ = -0.45 - Math.abs(groove) * 0.25;
         elbRX = -0.95;
       } else if (grounded && speed > 0.15) {
         const runBend = Math.min(1, speed / 7.5);
@@ -459,14 +490,40 @@ export function buildAvatar(appearance: CharacterAppearance): AvatarRig {
 
       rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, armRX, 18, dt);
       rightArm.rotation.z = THREE.MathUtils.damp(rightArm.rotation.z, armRZ, 16, dt);
-      leftArm.rotation.x = THREE.MathUtils.damp(leftArm.rotation.x, armLX, 18, dt);
-      leftArm.rotation.z = THREE.MathUtils.damp(leftArm.rotation.z, armLZ, 16, dt);
       elbowR.rotation.x = THREE.MathUtils.damp(elbowR.rotation.x, elbRX, 18, dt);
-      elbowL.rotation.x = THREE.MathUtils.damp(elbowL.rotation.x, elbLX, 18, dt);
 
-      // Compensación de orientación del arma: apunta siempre al frente (incluyendo prone, peek y sprint lean)
-      blasterGroup.rotation.x = -(bodyGroup.rotation.x + rightArm.rotation.x + elbowR.rotation.x);
-      blasterGroup.rotation.z = -bodyGroup.rotation.z * 0.7;
+      // La cabeza sigue mirando al frente aunque el torso gire o se incline
+      head.rotation.y = -bodyGroup.rotation.y;
+      head.rotation.x = flipping ? 0 : -bodyGroup.rotation.x * 0.75 + gunPitch * (up ? 0.5 : 0);
+
+      // El arma apunta a donde se quiere, sin importar la postura
+      gunPitch = THREE.MathUtils.damp(gunPitch, pitch, 16, dt);
+      gunYaw = THREE.MathUtils.damp(gunYaw, yaw, 16, dt);
+      blasterGroup.quaternion
+        .copy(bodyGroup.quaternion).multiply(rightArm.quaternion).multiply(elbowR.quaternion).invert()
+        .multiply(qAim.setFromEuler(eAim.set(gunPitch, gunYaw, 0)));
+
+      const k = 1 - Math.exp(-18 * dt);
+      if (twoHands) {
+        // Mano izquierda: se calcula dónde queda el guardamanos y el brazo llega hasta ahí; al recargar va al cargador
+        vHold.set(0, 0.03, weaponModel.gripZ);
+        if (weaponModel.reloading) vHold.set(0, -0.12 - Math.abs(Math.sin(animTime * 5)) * 0.08, 0.12);
+        blasterGroup.updateMatrix();
+        elbowR.updateMatrix();
+        rightArm.updateMatrix();
+        vHold.multiplyScalar(weaponModel.root.scale.x).applyMatrix4(blasterGroup.matrix).applyMatrix4(elbowR.matrix).applyMatrix4(rightArm.matrix);
+        vReach.copy(vHold).sub(leftArm.position);
+        const bend = 2 * Math.acos(Math.min(0.995, vReach.length() / (2 * ARM)));
+        elbowL.rotation.x += (-bend - elbowL.rotation.x) * k;
+        vRest.set(0, -1 - Math.cos(bend), Math.sin(bend)).normalize();
+        qArm.setFromUnitVectors(vRest, vReach.normalize());
+        leftArm.quaternion.slerp(qArm, k);
+      } else {
+        leftArm.rotation.set(
+          THREE.MathUtils.damp(leftArm.rotation.x, armLX, 18, dt), leftArm.rotation.y * (1 - k), THREE.MathUtils.damp(leftArm.rotation.z, armLZ, 16, dt),
+        );
+        elbowL.rotation.x = THREE.MathUtils.damp(elbowL.rotation.x, elbLX, 18, dt);
+      }
       weaponModel.update(dt);
     },
   };

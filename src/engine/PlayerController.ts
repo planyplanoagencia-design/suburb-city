@@ -598,10 +598,14 @@ export class PlayerController {
       dashing: this.isDashing,
       slamming: this.isSlamming,
       doubleJumpEdge,
+      pitch: this.pitch,
     });
 
     // Colgado del cable: el brazo libre va arriba
-    if (this.zip) this.rig.leftArm.rotation.set(-Math.PI * 0.97, 0, 0);
+    if (this.zip) {
+      this.rig.leftArm.rotation.set(-Math.PI * 0.97, 0, 0);
+      this.rig.elbowL.rotation.x = -0.1;
+    }
 
     const targetFov = this.isAiming
       ? adsFov

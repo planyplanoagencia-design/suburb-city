@@ -169,19 +169,42 @@ export function avatarAtlas(a: CharacterAppearance): THREE.CanvasTexture {
   on(FACE, () => {
     box(a.skin, 0, 0, 256, 128);
     const face = a.face ?? 'serio';
+    // Sombras de cuencas, pómulos y puente de la nariz
     for (const s of [-1, 1]) {
-      const x = 128 + s * 36;
-      const h = army ? 46 : face === 'estrella' ? 42 : 36;
-      if (face === 'guino' && s > 0) line('#17181c', 7, x - 13, 70, x, 63, x + 13, 70);
+      const x = 128 + s * 34;
+      const g = c.createRadialGradient(x, 62, 6, x, 66, 40);
+      g.addColorStop(0, 'rgba(60,25,15,.42)');
+      g.addColorStop(1, 'rgba(60,25,15,0)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, 256, 128);
+      line('rgba(60,25,15,.25)', 5, 128 + s * 11, 58, 128 + s * 13, 104);
+      if (face === 'guino' && s > 0) line('#1c1512', 5, x - 17, 67, x, 72, x + 17, 66);
       else {
-        c.fillStyle = '#17181c';
-        round(x - 12, 46, 24, h, 12);
+        // Ojo almendrado: blanco, iris con brillo y párpado
+        const h = face === 'estrella' ? 11 : 8;
+        const eye = () => {
+          c.beginPath();
+          c.moveTo(x - 18, 69);
+          c.quadraticCurveTo(x - s * 3, 66 - h * 1.7, x + 18, 67);
+          c.quadraticCurveTo(x, 70 + h * 1.3, x - 18, 69);
+        };
+        c.save();
+        eye();
+        c.fillStyle = '#ece7e1';
         c.fill();
-        box('#fff', x - 1, 52, 8, army ? 13 : 9);
-        if (face === 'estrella') box('#fff', x - 8, 72, 6, 6);
+        c.clip();
+        for (const [color, r] of [['#3a2114', 8.5], ['#0c0908', 4.5]] as Array<[string, number]>) {
+          c.fillStyle = color;
+          c.beginPath();
+          c.arc(x, 67, r, 0, 7);
+          c.fill();
+        }
+        box('#fff', x + 1, 62, 3, 3);
+        c.restore();
+        line('#1c1512', 4, x - 19, 69, x - 9, 66 - h * 0.62, x + 2, 65 - h * 0.8, x + 11, 66 - h * 0.5, x + 19, 67);
       }
-      const drop = face === 'serio' ? 12 : face === 'guino' ? 6 : -3;
-      line(hair, army ? 13 : 10, x - s * 20, 32 + drop, x + s * 20, 32 - drop / 3);
+      const drop = face === 'serio' ? 7 : face === 'guino' ? 3 : -2;
+      line(hair, 7, x - s * 20, 47 + drop, x - s * 4, 43 + drop / 3, x + s * 21, 47 - drop / 3);
     }
     if (army) {
       // Gafas de protección: marco grueso y vidrio con reflejo
@@ -189,7 +212,7 @@ export function avatarAtlas(a: CharacterAppearance): THREE.CanvasTexture {
       round(36, 10, 184, 106, 34);
       c.fill();
       c.strokeStyle = '#22251e';
-      c.lineWidth = 19;
+      c.lineWidth = 13;
       c.stroke();
       line('rgba(255,255,255,.4)', 7, 64, 104, 92, 24);
       line('rgba(255,255,255,.22)', 3, 80, 104, 108, 24);
@@ -217,6 +240,18 @@ export function avatarAtlas(a: CharacterAppearance): THREE.CanvasTexture {
     }
     box('rgba(0,0,0,.3)', 0, 118, 128, 10);
   });
+  // Pliegues de la tela en rodillas, codos y cintura
+  const folds = (r: Rect, n: number, y0: number, y1: number) => on(r, () => {
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * r[2];
+      const y = y0 + rnd() * (y1 - y0);
+      const w = 12 + rnd() * 26;
+      line('rgba(0,0,0,.2)', 2.5, x, y, x + w / 2, y + 4, x + w, y + 1);
+      line('rgba(255,255,255,.08)', 1.5, x, y + 3, x + w / 2, y + 7, x + w, y + 4);
+    }
+  });
+  folds(THIGH, 12, 40, 62);
+  folds(SHIN, 14, 34, 60);
   shade(THIGH, 0.12);
   shade(SHIN, 0.26);
 
@@ -224,6 +259,8 @@ export function avatarAtlas(a: CharacterAppearance): THREE.CanvasTexture {
   fabric([384, 128, 128, 128]);
   if (army) on(UPPER, () => [32, 96].forEach((x) => flag(x - 11, 8, 22, 18)));
   on(FORE, () => box('rgba(0,0,0,.35)', 0, 48, 128, 16));
+  folds(UPPER, 8, 36, 62);
+  folds(FORE, 8, 2, 40);
   shade(UPPER, 0.1);
   shade(FORE);
 
@@ -312,12 +349,12 @@ function spun(pts: Array<[number, number]>, n = 10): THREE.BufferGeometry {
 export function torsoPart(a: CharacterAppearance): Part {
   const p = new Part();
   if (a.outfit === 'militar') {
-    p.add(spun([[0.185, 0.72], [0.195, 0.82], [0.2, 0.91], [0.248, 0.93], [0.262, 1.1], [0.255, 1.29], [0.222, 1.32], [0.16, 1.39], [0.07, 1.44]], 14), TORSO, 0, 0, 0, 0, 0, 0, 1, 1, 0.68);
+    p.add(spun([[0.18, 0.72], [0.183, 0.82], [0.185, 0.9], [0.228, 0.92], [0.247, 1.1], [0.255, 1.27], [0.24, 1.345], [0.17, 1.395], [0.07, 1.44]], 14), TORSO, 0, 0, 0, 0, 0, 0, 1, 1, 0.68);
     for (const x of [-0.115, 0, 0.115]) p.add(box(0.1, 0.13, 0.06), GEAR, x, 1.0, 0.185);
     for (const s of [-1, 1]) p.add(tube(0.03, 0.03, 0.07, 6), PAD, s * 0.15, 1.2, 0.165).add(box(0.09, 0.12, 0.08), GEAR, s * 0.2, 0.8, 0.02);
     p.add(box(0.07, 0.13, 0.05), PAD, -0.15, 1.24, -0.19).add(tube(0.006, 0.009, 0.42, 4), PAD, -0.17, 1.5, -0.19);
   } else {
-    p.add(spun([[0.18, 0.73], [0.205, 0.76], [0.248, 0.82], [0.25, 0.95], [0.245, 1.2], [0.225, 1.31], [0.165, 1.39], [0.08, 1.45]], 14), TORSO, 0, 0, 0, 0, 0, 0, 1, 1, 0.68);
+    p.add(spun([[0.175, 0.73], [0.195, 0.76], [0.212, 0.82], [0.215, 0.95], [0.24, 1.2], [0.238, 1.335], [0.17, 1.395], [0.08, 1.45]], 14), TORSO, 0, 0, 0, 0, 0, 0, 1, 1, 0.68);
     // Bolso cruzado y cadena
     p.add(box(0.25, 0.13, 0.08), GEAR, 0.07, 1.03, 0.19, 0, 0.12, -0.5).add(box(0.19, 0.015, 0.012), CORD, 0.085, 1.05, 0.236, 0, 0.12, -0.5);
     p.add(ring(0.15, 0.013, 18), GOLD, 0, 1.335, 0.055, 1.05, 0, 0, 1, 1.05, 1);
@@ -346,10 +383,8 @@ export function headPart(a: CharacterAppearance): Part {
     p.add(tube(0.219, 0.223, 0.032, 14, true), OWN, 0, 0.09, -0.012, 0, 0, 0, 1, 1, 1.08);
     for (const s of [-1, 1]) {
       p.add(tube(0.058, 0.062, 0.05, 8), PAD, s * 0.205, -0.02, -0.01, 0, 0, Math.PI / 2);
-      for (const k of [0.042, 0.108]) {
-        p.add(tube(0.03, 0.036, 0.12, 8), PAD, s * k, 0.262, 0.2, 0.75, 0, -s * k * 2.2);
-        p.add(tube(0.025, 0.025, 0.01, 8), GLASS, s * (k + 0.004), 0.306, 0.243, 0.75, 0, -s * k * 2.2);
-      }
+      p.add(tube(0.026, 0.032, 0.09, 8), PAD, s * 0.038, 0.235, 0.215, 0.95);
+      p.add(tube(0.022, 0.022, 0.008, 8), GLASS, s * 0.038, 0.263, 0.254, 0.95);
     }
     p.add(box(0.07, 0.08, 0.05), PAD, 0, 0.17, 0.2, -0.4);
   } else {
@@ -358,7 +393,7 @@ export function headPart(a: CharacterAppearance): Part {
     p.add(shell(0.222, 2.2, 0, 2.6, 16, 7, true), CLOTH, 0, 0.012, -0.03, 0, 0, 0, 1, 1.14, 1.05);
     p.add(ring(0.183, 0.034, 18), CLOTH, 0, 0.012, 0.085, -0.1, 0, 0, 1, 1.22, 1);
     p.add(shell(0.182, 1.2, 0.1, 0.98, 10, 3), HAIR, 0, 0.004, 0, 0, 0, 0, 1, 1.12, 1);
-    if (a.hair === 'bangs' || a.hair === 'blonde') for (const x of [-0.075, -0.025, 0.025, 0.075]) p.add(new THREE.ConeGeometry(0.032, 0.085, 4), HAIR, x, 0.09, 0.163, Math.PI, 0, x * 2);
+    if (a.hair === 'bangs' || a.hair === 'blonde') for (const x of [-0.075, -0.025, 0.025, 0.075]) p.add(new THREE.ConeGeometry(0.032, 0.085, 4), HAIR, x, 0.095, 0.15, Math.PI + 0.15, 0, x * 2);
     else if (a.hair === 'curly') for (const x of [-0.09, -0.045, 0, 0.045, 0.09]) p.add(new THREE.OctahedronGeometry(0.036, 1), HAIR, x, 0.125 - Math.abs(x) * 0.3, 0.15);
     else if (a.hair === 'cap') p.add(tube(0.15, 0.155, 0.022, 12), PAD, 0, 0.115, 0.15, 0.12, 0, 0, 0.95, 1, 0.8);
   }
@@ -375,10 +410,10 @@ export function headPart(a: CharacterAppearance): Part {
 }
 
 export function thighPart(a: CharacterAppearance, right: boolean): Part {
-  const p = new Part().add(spun([[0.09, -0.36], [0.104, -0.3], [0.118, -0.06], [0.112, 0.04], [0.05, 0.07]]), THIGH);
+  const p = new Part().add(spun([[0.074, -0.37], [0.084, -0.3], [0.108, -0.08], [0.106, 0.03], [0.05, 0.07]]), THIGH);
   if (a.outfit === 'militar' && right) {
-    p.add(tube(0.121, 0.119, 0.025, 10, true), PAD, 0, -0.12, 0).add(tube(0.116, 0.114, 0.025, 10, true), PAD, 0, -0.19, 0);
-    p.add(box(0.05, 0.17, 0.09), GEAR, 0.13, -0.14, 0).add(box(0.035, 0.05, 0.05), PAD, 0.13, -0.05, -0.015);
+    p.add(tube(0.107, 0.104, 0.025, 10, true), PAD, 0, -0.12, 0).add(tube(0.1, 0.097, 0.025, 10, true), PAD, 0, -0.19, 0);
+    p.add(box(0.05, 0.17, 0.09), GEAR, -0.12, -0.14, 0).add(box(0.035, 0.05, 0.05), PAD, -0.12, -0.05, -0.015);
   }
   return p;
 }
@@ -386,14 +421,14 @@ export function thighPart(a: CharacterAppearance, right: boolean): Part {
 export function shinPart(a: CharacterAppearance): Part {
   const army = a.outfit === 'militar';
   const p = new Part();
-  p.add(spun(army ? [[0.076, -0.25], [0.095, -0.2], [0.1, -0.1], [0.098, 0], [0.05, 0.06]] : [[0.07, -0.29], [0.1, -0.25], [0.105, -0.12], [0.1, 0], [0.05, 0.06]]), SHIN);
+  p.add(spun(army ? [[0.07, -0.25], [0.078, -0.2], [0.09, -0.11], [0.08, 0], [0.045, 0.05]] : [[0.06, -0.29], [0.08, -0.25], [0.091, -0.12], [0.082, 0], [0.045, 0.05]]), SHIN);
   if (army) {
-    p.add(new THREE.SphereGeometry(0.075, 8, 5), PAD, 0, -0.01, 0.062, 0, 0, 0, 1, 1.15, 0.72);
-    p.add(tube(0.104, 0.102, 0.022, 10, true), PAD, 0, -0.045, 0);
+    p.add(new THREE.SphereGeometry(0.075, 8, 5), PAD, 0, -0.01, 0.05, 0, 0, 0, 0.9, 1.15, 0.7);
+    p.add(tube(0.086, 0.089, 0.022, 10, true), PAD, 0, -0.045, 0);
     p.add(tube(0.078, 0.086, 0.13, 8, true), SHOE, 0, -0.27, 0.0);
   }
   // Zapato con la punta más baja que el empeine
-  const shoe = new THREE.BoxGeometry(army ? 0.165 : 0.155, army ? 0.12 : 0.105, 0.28, 2, 1, 3);
+  const shoe = new THREE.BoxGeometry(army ? 0.135 : 0.13, army ? 0.12 : 0.105, 0.28, 2, 1, 3);
   const v = shoe.attributes.position;
   for (let i = 0; i < v.count; i++) {
     const toe = v.getZ(i) / 0.14;
@@ -406,16 +441,23 @@ export function shinPart(a: CharacterAppearance): Part {
 
 export function upperArmPart(a: CharacterAppearance): Part {
   // El brazalete va en los dos brazos: se ve de frente, de espaldas y de lado
+  const k = a.outfit === 'militar' ? 1 : 1.06;
   return new Part()
-    .add(new THREE.CapsuleGeometry(a.outfit === 'militar' ? 0.076 : 0.08, 0.15, 3, 8), UPPER, 0, -0.12, 0)
-    .add(tube(0.086, 0.086, 0.06, 9, true), OWN, 0, -0.16, 0);
+    .add(spun([[0.052 * k, -0.29], [0.06 * k, -0.2], [0.076 * k, -0.06], [0.079 * k, 0], [0.068 * k, 0.04], [0.04 * k, 0.066], [0.001, 0.074]]), UPPER)
+    .add(tube(0.074 * k, 0.07 * k, 0.05, 10, true), OWN, 0, -0.135, 0);
 }
 
 export function forearmPart(a: CharacterAppearance): Part {
-  const p = new Part().add(new THREE.CapsuleGeometry(0.066, 0.13, 3, 8), FORE, 0, -0.1, 0);
-  if (a.outfit === 'militar') p.add(new THREE.SphereGeometry(0.06, 7, 4), PAD, 0, 0, -0.035);
-  else p.add(tube(0.056, 0.056, 0.05, 8), PAD, 0, -0.225, 0.005);
-  return p.add(new THREE.IcosahedronGeometry(0.058, 1), a.outfit === 'militar' ? PAD : SKIN, 0, -0.26, 0.01);
+  const army = a.outfit === 'militar';
+  const hand = army ? PAD : SKIN;
+  const p = new Part().add(spun(army ? [[0.036, -0.23], [0.045, -0.17], [0.058, -0.05], [0.052, 0.01], [0.025, 0.045]] : [[0.04, -0.23], [0.054, -0.2], [0.06, -0.06], [0.056, 0.01], [0.025, 0.045]]), FORE);
+  if (army) p.add(new THREE.SphereGeometry(0.05, 7, 4), PAD, 0, 0, -0.024);
+  else p.add(tube(0.044, 0.044, 0.035, 8), PAD, 0, -0.226, 0);
+  // Mano que agarra: palma, dedos doblados y pulgar
+  return p
+    .add(box(0.04, 0.075, 0.07), hand, 0, -0.262, 0.002)
+    .add(box(0.05, 0.05, 0.034), hand, 0, -0.293, 0.028, -0.5)
+    .add(box(0.022, 0.055, 0.024), hand, 0.026, -0.265, 0.036, -0.5, 0, 0.3);
 }
 
 export function parachutePart(): Part {

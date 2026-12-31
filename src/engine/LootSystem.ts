@@ -27,7 +27,8 @@ const CLASSES: Record<WeaponDef['category'], string> = {
 };
 /** Desde aquí el símbolo flotante crece a letrero con nombre y para qué sirve */
 const READ_DIST = 7;
-const SIGN_DIST = 20;
+const SIGN_DIST = 14;
+const BEAM_H = 2.4;
 
 const LABELS: Record<LootType, (n: number) => string> = {
   weapon: () => '',
@@ -47,6 +48,38 @@ const give = (inv: PlayerInventory, k: ThrowableType, n: number): void => {
 export class LootSystem {
   public readonly group = new THREE.Group();
   private records: LootMeshRecord[] = [];
+  /** Rayo de luz sobre cada objeto: todos juntos son un solo dibujo */
+  private beams: THREE.InstancedMesh | null = null;
+  private beamsStale = true;
+
+  private refreshBeams(): void {
+    this.beamsStale = false;
+    const left = this.records.filter((r) => !r.item.collected);
+    if (!this.beams || this.beams.instanceMatrix.count < left.length) {
+      this.beams?.removeFromParent();
+      this.beams?.dispose();
+      const geo = new THREE.CylinderGeometry(0.1, 0.16, BEAM_H, 8, 1, true).translate(0, BEAM_H / 2, 0);
+      // Luz que se suma a la escena: abajo brilla y arriba, en negro, desaparece
+      const y = geo.attributes.position;
+      const shade = new Float32Array(y.count * 3);
+      for (let i = 0; i < y.count; i++) shade.fill(y.getY(i) > 1 ? 0 : 0.26, i * 3, i * 3 + 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      this.beams = new THREE.InstancedMesh(geo, mat, left.length + 24);
+      this.beams.frustumCulled = false;
+    }
+    if (!this.beams.parent) this.group.add(this.beams);
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    left.forEach(({ item, baseY }, i) => {
+      this.beams!.setMatrixAt(i, m.makeTranslation(item.x, baseY - 0.3, item.z));
+      this.beams!.setColorAt(i, c.set(this.colorOf(item.type, item.amount)));
+    });
+    this.beams.count = left.length;
+    this.beams.instanceMatrix.needsUpdate = true;
+    if (this.beams.instanceColor) this.beams.instanceColor.needsUpdate = true;
+  }
+
   private time = 0;
   private seq = 1;
   private initialCount = 0;
@@ -102,6 +135,7 @@ export class LootSystem {
     sign.visible = false;
     this.group.add(mesh, sign);
     this.records.push({ item, mesh, sign, baseY: y });
+    this.beamsStale = true;
   }
 
   public clear(): void {
@@ -109,11 +143,13 @@ export class LootSystem {
       this.group.remove(this.group.children[0]);
     }
     this.records = [];
+    this.beamsStale = true;
   }
 
   /** Lo que está a más de 60 m apenas se ve: no se dibuja. `quiet`: sin letreros, que taparían al rival */
   public update(dt: number, px: number, pz: number, camera: THREE.PerspectiveCamera, quiet = false): void {
     this.time += dt;
+    if (this.beamsStale) this.refreshBeams();
     // Con zoom el letrero no crece: conserva su tamaño en pantalla
     const zoom = Math.min(1, camera.fov / 60);
     const near = this.getNearestAvailable(px, camera.position.y - 1.5, pz, READ_DIST); // solo uno se lee a la vez: no se tapan
@@ -161,6 +197,7 @@ export class LootSystem {
     const item = rec.item;
     item.collected = true;
     rec.mesh.visible = rec.sign.visible = false;
+    this.beamsStale = true;
 
     switch (item.type) {
       case 'weapon': {
@@ -240,6 +277,7 @@ export class LootSystem {
     if (!rec) return;
     rec.item.collected = true;
     rec.mesh.visible = rec.sign.visible = false;
+    this.beamsStale = true;
   }
 
   public getActiveItems(): LootItem[] {

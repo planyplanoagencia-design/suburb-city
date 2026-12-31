@@ -574,6 +574,15 @@ export class WeaponModel {
     this.root.add(this.pivot);
   }
 
+  /** Dónde va la mano de apoyo; 0 en el cuchillo, que se lleva con una sola */
+  public get gripZ(): number {
+    return this.currentId === 'cuchillo' ? 0 : this.currentId === 'centella' ? 0.05 : this.currentId === 'mp40_barrio' ? 0.19 : 0.24;
+  }
+
+  public get reloading(): boolean {
+    return this.reloadTime > 0;
+  }
+
   public setWeapon(id: WeaponId): void {
     const asset = getWeaponAsset(id);
     this.currentId = id;
@@ -644,8 +653,8 @@ export class WeaponModel {
           posZ -= Math.sin(u * Math.PI * 2) * 0.028;
         } else {
           // Tajo de derecha a izquierda, con el brazo adelante
-          rotY = 1.5 * Math.cos(u * Math.PI) * Math.min(1, u * 6);
-          rotZ = -0.9 * pulse;
+          rotY = -1.5 * Math.cos(u * Math.PI) * Math.min(1, u * 6);
+          rotZ = 0.9 * pulse;
           posZ += pulse * 0.16;
           posY += pulse * 0.16;
         }
