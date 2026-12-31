@@ -124,6 +124,9 @@ const GUNS: Record<GunId, readonly [number, number, number, number, number, numb
   mp40_barrio: [0.5, 8000, 0.028, 135, 0.04, 0.34, 0],
   m1887_20: [1.1, 5200, 0.1, 58, 0.14, 0.5, 0.42],
   awm_estero: [1.5, 11000, 0.11, 48, 0.17, 0.58, 0.55],
+  aguacero: [0.8, 6200, 0.055, 88, 0.075, 0.46, 0],
+  centella: [0.95, 8200, 0.07, 72, 0.1, 0.5, 0],
+  manglar: [1.2, 9800, 0.085, 60, 0.12, 0.56, 0],
 };
 
 const gun = (id: GunId) => (): AudioBuffer => {
@@ -238,6 +241,13 @@ const RECIPES = {
   mp40_barrio: gun('mp40_barrio'),
   m1887_20: gun('m1887_20'),
   awm_estero: gun('awm_estero'),
+  aguacero: gun('aguacero'),
+  centella: gun('centella'),
+  manglar: gun('manglar'),
+  cuchillo: () => make(0.35, (w) => {
+    hiss(w, 0, 1, 0.05, 6500, 1400, 700, 0.04);
+    ring(w, 0.03, 0.12, [4100, 5300], 0.06);
+  }),
   rompelatas: () => make(1.5, (w) => {
     thump(w, 0, 0.9, 62, 0.09);
     hiss(w, 0, 0.8, 0.05, 3200, 500, 90);

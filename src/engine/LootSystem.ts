@@ -1,24 +1,43 @@
 import * as THREE from 'three';
-import { mergeStatic } from './mergeStatic';
-import { createWeaponPreview } from './WeaponModels';
+import { createLootModel, ItemKind } from './WeaponModels';
 import { ARMOR, THROWABLES, WEAPONS } from '../config/constants';
-import { LootItem, LootType, PlayerInventory, PlayerVitals, ThrowableType, WeaponId } from '../types/game';
+import { LootItem, LootType, PlayerInventory, PlayerVitals, ThrowableType, WeaponDef, WeaponId } from '../types/game';
 
 interface LootMeshRecord {
   item: LootItem;
-  mesh: THREE.Group;
+  mesh: THREE.Mesh;
+  sign: THREE.Sprite;
   baseY: number;
 }
 
-const LOOT_COLORS: Record<LootType, string> = {
-  weapon: '#f59e0b',
-  ammo: '#facc15',
-  medkit: '#22c55e',
-  shield: '#38bdf8',
-  bag: '#a855f7',
-  gloo: '#06b6d4',
-  helmet: '#a855f7',
-  bombs: '#fb923c',
+/** [color, símbolo de index.html, para qué sirve] */
+const KINDS: Record<LootType, readonly [string, string, string]> = {
+  weapon: ['#f59e0b', 'guns', ''],
+  ammo: ['#facc15', 'ammo', 'Balas para tus armas'],
+  medkit: ['#22c55e', 'heal', 'Te devuelve vida'],
+  shield: ['#38bdf8', 'vest', 'Recibes menos daño'],
+  helmet: ['#38bdf8', 'helmet', 'Protege tu cabeza'],
+  bag: ['#c08a52', 'bag', 'Cargas más balas'],
+  gloo: ['#22d3ee', 'gloo', 'Muro de hielo al instante'],
+  bombs: ['#fb923c', 'bomb', 'Granada, cegadora y humo'],
+};
+const CLASSES: Record<WeaponDef['category'], string> = {
+  AR: 'Rifle de asalto', SMG: 'Subfusil: rápido y de cerca', SG: 'Escopeta: muy fuerte de cerca', SR: 'Francotirador', RL: 'Lanzacohetes: solo vehículos',
+  LMG: 'Ametralladora: 75 balas', HG: 'Pistola pesada', DMR: 'Rifle de tirador con mira 4×', ME: '',
+};
+/** Desde aquí el símbolo flotante crece a letrero con nombre y para qué sirve */
+const READ_DIST = 7;
+const SIGN_DIST = 20;
+
+const LABELS: Record<LootType, (n: number) => string> = {
+  weapon: () => '',
+  ammo: (n) => `Munición +${n}`,
+  medkit: (n) => `Botiquín +${n}`,
+  shield: (n) => `Chaleco Nv.${n}`,
+  helmet: (n) => `Casco Nv.${n}`,
+  bag: () => 'Mochila',
+  gloo: (n) => `Pared Gloo +${n}`,
+  bombs: () => 'Caja de bombas',
 };
 
 const give = (inv: PlayerInventory, k: ThrowableType, n: number): void => {
@@ -35,50 +54,37 @@ export class LootSystem {
   public spawnAll(spawns: Array<{ x: number; y: number; z: number }>): void {
     this.clear();
 
-    // En 'shield' y 'helmet' la cantidad es el nivel
-    const templates: Array<{ type: LootType; label: string; amount: number; weaponId?: WeaponId }> = [
-      { type: 'weapon', label: 'AK-Chambers (Rifle)', amount: 30, weaponId: 'ak_chambers' },
-      { type: 'bombs', label: 'Bombas: granada, cegadora y humo', amount: 1 },
-      { type: 'gloo', label: 'Pared Gloo (+2)', amount: 2 },
-      { type: 'shield', label: 'Chaleco Nv.2', amount: 2 },
-      { type: 'weapon', label: 'MP40-Barrio (SMG)', amount: 32, weaponId: 'mp40_barrio' },
-      { type: 'medkit', label: 'Botiquín del Barrio (+1)', amount: 1 },
-      { type: 'helmet', label: 'Casco Nv.1', amount: 1 },
-      { type: 'weapon', label: 'M1887-La20 (Escopeta)', amount: 12, weaponId: 'm1887_20' },
-      { type: 'bag', label: 'Mochila Táctica (+Capacidad)', amount: 1 },
-      { type: 'ammo', label: 'Caja de Munición (+36)', amount: 36 },
-      { type: 'weapon', label: 'AWM-Estero (Francotirador)', amount: 10, weaponId: 'awm_estero' },
-      { type: 'shield', label: 'Chaleco Nv.1', amount: 1 },
-      { type: 'bombs', label: 'Bombas: granada, cegadora y humo', amount: 1 },
-      { type: 'medkit', label: 'Botiquín del Barrio (+1)', amount: 1 },
-      { type: 'shield', label: 'Chaleco Nv.3', amount: 3 },
-      { type: 'helmet', label: 'Casco Nv.2', amount: 2 },
+    // Se reparten en orden, igual en todos los celulares. En 'shield' y 'helmet' la cantidad es el nivel.
+    // Con dos armas, la segunda sale en la vuelta siguiente: hay más variedad, no más armas.
+    const order: Array<[LootType, number, WeaponId?, WeaponId?]> = [
+      ['weapon', 30, 'ak_chambers', 'aguacero'], ['bombs', 1], ['gloo', 2], ['shield', 2],
+      ['weapon', 32, 'mp40_barrio', 'centella'], ['medkit', 1], ['helmet', 1], ['weapon', 12, 'm1887_20'],
+      ['bag', 1], ['ammo', 36], ['weapon', 10, 'awm_estero', 'manglar'], ['shield', 1],
+      ['bombs', 1], ['medkit', 1], ['shield', 3], ['helmet', 2],
     ];
-
-    const launcher = { type: 'weapon' as const, label: 'Rompelatas (solo vehículos)', amount: 3, weaponId: 'rompelatas' as const };
-
     spawns.forEach((pos, idx) => {
+      const [type, amount, first, second] = order[idx % 16];
       // Una de cada dos mochilas deja su sitio al lanzacohetes: escaso, pero siempre hay
-      const tpl = idx % 32 === 24 ? launcher : templates[idx % templates.length];
-      this.addLootItem(tpl.type, tpl.label, tpl.amount, pos.x, pos.y, pos.z, tpl.weaponId);
+      if (idx % 32 === 24) this.addLootItem('weapon', 3, pos.x, pos.y, pos.z, 'rompelatas');
+      else this.addLootItem(type, amount, pos.x, pos.y, pos.z, idx % 32 >= 16 && second ? second : first);
     });
     this.initialCount = this.records.length;
   }
 
   public spawnDeathDrop(x: number, y: number, z: number): void {
-    this.addLootItem('gloo', 'Botín: +2 Paredes Gloo', 2, x - 0.6, y + 0.45, z);
-    this.addLootItem('ammo', 'Botín: +45 Munición', 45, x + 0.6, y + 0.45, z);
+    this.addLootItem('gloo', 2, x - 0.6, y + 0.45, z);
+    this.addLootItem('ammo', 45, x + 0.6, y + 0.45, z);
   }
 
   private addLootItem(
     type: LootType,
-    label: string,
     amount: number,
     x: number,
     y: number,
     z: number,
     weaponId?: WeaponId,
   ): void {
+    const label = weaponId ? WEAPONS[weaponId].name : LABELS[type](amount);
     const item: LootItem = {
       id: `loot_${this.seq++}`,
       type,
@@ -92,8 +98,10 @@ export class LootSystem {
     };
     const mesh = this.createLootMesh(type, amount, weaponId);
     mesh.position.set(x, y, z);
-    this.group.add(mesh);
-    this.records.push({ item, mesh, baseY: y });
+    const sign = new THREE.Sprite(this.signFor(item, false));
+    sign.visible = false;
+    this.group.add(mesh, sign);
+    this.records.push({ item, mesh, sign, baseY: y });
   }
 
   public clear(): void {
@@ -104,16 +112,27 @@ export class LootSystem {
   }
 
   /** Lo que está a más de 60 m apenas se ve: no se dibuja */
-  public update(dt: number, px: number, pz: number): void {
+  public update(dt: number, px: number, pz: number, camera: THREE.PerspectiveCamera): void {
     this.time += dt;
+    // Con zoom el letrero no crece: conserva su tamaño en pantalla
+    const zoom = Math.min(1, camera.fov / 60);
+    const near = this.getNearestAvailable(px, camera.position.y - 1.5, pz, READ_DIST); // solo uno se lee a la vez: no se tapan
     for (const rec of this.records) {
+      rec.sign.visible = false;
       if (rec.item.collected) continue;
-      const dx = rec.item.x - px;
-      const dz = rec.item.z - pz;
-      rec.mesh.visible = dx * dx + dz * dz < 3600;
+      const dist = Math.hypot(rec.item.x - px, rec.item.z - pz);
+      rec.mesh.visible = dist < 60;
       if (!rec.mesh.visible) continue;
-      rec.mesh.rotation.y += dt * 1.9;
-      rec.mesh.position.y = rec.baseY + Math.sin(this.time * 3 + rec.item.x) * 0.1;
+      if (dist < SIGN_DIST) {
+        const read = rec.item === near;
+        const size = Math.max(0.34, camera.position.distanceTo(rec.mesh.position) * (read ? 0.062 : 0.045)) * zoom;
+        rec.sign.visible = true;
+        rec.sign.material = this.signFor(rec.item, read);
+        rec.sign.scale.set(read ? size * 4 : size, size, 1);
+        rec.sign.position.set(rec.item.x, rec.baseY + 0.62 + size / 2, rec.item.z);
+      }
+      rec.mesh.rotation.y += dt * 0.9;
+      rec.mesh.position.y = rec.baseY + Math.sin(this.time * 2 + rec.item.x) * 0.05;
     }
   }
 
@@ -141,19 +160,21 @@ export class LootSystem {
 
     const item = rec.item;
     item.collected = true;
-    rec.mesh.visible = false;
+    rec.mesh.visible = rec.sign.visible = false;
 
     switch (item.type) {
       case 'weapon': {
         const def = WEAPONS[item.weaponId || 'm4_suburbio'];
+        // Con el cuchillo en la mano se cambia la segunda arma: el cuchillo nunca se pierde
+        const hand = inv.activeSlot === 0 ? 0 : 1;
         if (def.id === 'rompelatas') {
           // Trae sus propios cohetes; el otro espacio conserva siempre un arma normal
           const had = inv.slots.find((s) => s?.def.id === 'rompelatas');
           if (had) had.spare = Math.min(5, (had.spare ?? 0) + item.amount);
           else {
-            if (inv.slots[1]) inv.slots[inv.activeSlot] = { def, magAmmo: 1, spare: item.amount - 1 };
+            if (inv.slots[1]) inv.slots[hand] = { def, magAmmo: 1, spare: item.amount - 1 };
             else inv.slots[1] = { def, magAmmo: 1, spare: item.amount - 1 };
-            if (inv.slots[1]?.def.id === def.id) inv.activeSlot = 1;
+            inv.activeSlot = inv.slots[1]?.def.id === def.id ? 1 : hand;
           }
           return `Rompelatas: +${item.amount} cohetes. Solo vehículos y Hacheros`;
         }
@@ -161,7 +182,8 @@ export class LootSystem {
           inv.slots[1] = { def, magAmmo: def.magSize };
           inv.activeSlot = 1;
         } else {
-          inv.slots[inv.activeSlot] = { def, magAmmo: def.magSize };
+          inv.slots[hand] = { def, magAmmo: def.magSize };
+          inv.activeSlot = hand;
         }
         inv.reserveAmmo = Math.min(inv.maxAmmoCapacity, inv.reserveAmmo + item.amount);
         return `Equipaste ${def.name} (+${item.amount} balas)`;
@@ -217,7 +239,7 @@ export class LootSystem {
     const rec = index < this.initialCount ? this.records[index] : undefined;
     if (!rec) return;
     rec.item.collected = true;
-    rec.mesh.visible = false;
+    rec.mesh.visible = rec.sign.visible = false;
   }
 
   public getActiveItems(): LootItem[] {
@@ -225,77 +247,57 @@ export class LootSystem {
   }
 
   /** Un solo modelo por tipo de botín (y por WeaponId en armas), compartido entre partidas */
-  private readonly lootModels = new Map<string, THREE.Group>();
+  private readonly lootModels = new Map<string, THREE.Mesh>();
 
-  private createLootMesh(type: LootType, amount: number, weaponId?: WeaponId): THREE.Group {
-    const leveled = type === 'shield' || type === 'helmet';
-    const key = type === 'weapon' ? `weapon:${weaponId || 'm4_suburbio'}` : leveled ? type + amount : type;
+  private createLootMesh(type: LootType, amount: number, weaponId?: WeaponId): THREE.Mesh {
+    const key = weaponId ?? type + amount;
     let model = this.lootModels.get(key);
     if (!model) {
-      model = this.buildLootModel(type, amount, weaponId);
-      if (type !== 'weapon') mergeStatic(model, [], 'solid');
+      model = createLootModel(weaponId ?? (type as ItemKind), amount, this.colorOf(type, amount));
       this.lootModels.set(key, model);
     }
     return model.clone();
   }
 
-  private buildLootModel(type: LootType, amount: number, weaponId?: WeaponId): THREE.Group {
-    const g = new THREE.Group();
-    const wDef = type === 'weapon' ? WEAPONS[weaponId || 'm4_suburbio'] : null;
-    const color = wDef ? wDef.color : type === 'shield' ? ARMOR[amount].color : type === 'helmet' && amount === 1 ? '#38bdf8' : LOOT_COLORS[type];
-    const mat = new THREE.MeshLambertMaterial({ color });
+  private colorOf(type: LootType, amount: number): string {
+    return type === 'shield' || type === 'helmet' ? ARMOR[amount].color : KINDS[type][0];
+  }
 
-    if (type === 'weapon') {
-      const gun = createWeaponPreview(weaponId || 'm4_suburbio');
-      gun.scale.setScalar(1.22);
-      gun.position.set(0, 0.14, -0.18);
-      gun.rotation.set(0.18, Math.PI / 2, 0.12);
-      g.add(gun);
-    } else if (type === 'medkit') {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 0.35), mat);
-      const cross = new THREE.Mesh(
-        new THREE.BoxGeometry(0.32, 0.1, 0.38),
-        new THREE.MeshBasicMaterial({ color: '#ffffff' }),
-      );
-      g.add(box, cross);
-    } else if (type === 'shield') {
-      const dark = new THREE.MeshLambertMaterial({ color: '#1e293b' });
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.26), mat);
-      const straps = [-0.18, 0.18].map((x) => new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.28), mat).translateX(x).translateY(0.33));
-      const pockets = [-0.15, 0.15].map((x) => new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.06), dark).translateX(x).translateY(-0.1).translateZ(0.15));
-      g.add(plate, ...straps, ...pockets);
-    } else if (type === 'helmet') {
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), mat);
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.09, 0.1), new THREE.MeshLambertMaterial({ color: '#1e293b' }));
-      visor.position.set(0, 0.04, 0.27);
-      g.add(dome, visor);
-    } else if (type === 'bombs') {
-      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.4), mat);
-      crate.position.y = -0.12;
-      const colors = ['#3f7a2e', '#f1f5f9', '#64748b'];
-      const cans = colors.map((c, i) => new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 8), new THREE.MeshLambertMaterial({ color: c })).translateX(-0.19 + i * 0.19).translateY(0.1));
-      g.add(crate, ...cans);
-    } else if (type === 'gloo') {
-      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.16), mat);
-      const core = new THREE.Mesh(
-        new THREE.BoxGeometry(0.4, 0.12, 0.2),
-        new THREE.MeshBasicMaterial({ color: '#facc15' }),
-      );
-      g.add(shield, core);
-    } else if (type === 'bag') {
-      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.56, 0.32), mat));
-    } else {
-      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.34), mat));
+  private readonly signs = new Map<string, THREE.SpriteMaterial>();
+
+  /** Letrero flotante: de lejos solo el símbolo; de cerca, además el nombre y para qué sirve */
+  private signFor(item: LootItem, read: boolean): THREE.SpriteMaterial {
+    const key = item.label + read;
+    let mat = this.signs.get(key);
+    if (mat) return mat;
+    const c = document.createElement('canvas');
+    c.width = read ? 512 : 128;
+    c.height = 128;
+    const g = c.getContext('2d')!;
+    const color = this.colorOf(item.type, item.amount);
+    const [, icon, use] = KINDS[item.type];
+    g.fillStyle = 'rgba(10,16,26,.86)';
+    g.strokeStyle = color;
+    g.lineJoin = g.lineCap = 'round';
+    g.lineWidth = 24;
+    g.strokeRect(14, 14, c.width - 28, 100);
+    g.fillRect(8, 8, c.width - 16, 112);
+    if (read) {
+      g.fillStyle = '#fff';
+      g.font = '800 46px system-ui, sans-serif';
+      g.fillText(item.label, 122, 58, 374);
+      g.fillStyle = color;
+      g.font = '600 32px system-ui, sans-serif';
+      g.fillText(item.weaponId ? CLASSES[WEAPONS[item.weaponId].category] : use, 122, 102, 374);
     }
-
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.45, 0.62, 12),
-      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.72 }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = -0.38;
-    g.add(ring);
-
-    return g;
+    g.translate(20, 20);
+    g.scale(3.7, 3.7);
+    g.lineWidth = 2;
+    g.stroke(new Path2D(document.querySelector(`#i-${icon} path`)!.getAttribute('d')!));
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    mat = new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false });
+    this.signs.set(key, mat);
+    return mat;
   }
 }

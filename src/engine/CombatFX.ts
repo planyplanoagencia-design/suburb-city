@@ -9,6 +9,10 @@ const TRACERS: Record<WeaponId, { color: number; width: number; len: number; tra
   m1887_20: { color: 0xff6b4a, width: 0.05, len: 2.4, trail: 0, flash: 1.5 },
   awm_estero: { color: 0x86efac, width: 0.07, len: 12, trail: 0.55, flash: 1.6 },
   rompelatas: { color: 0xffb347, width: 0, len: 0, trail: 0, flash: 1.9 },
+  aguacero: { color: 0xffb84d, width: 0.055, len: 5, trail: 0, flash: 1.05 },
+  centella: { color: 0xfff1c2, width: 0.06, len: 3.5, trail: 0, flash: 1.1 },
+  manglar: { color: 0xffe2a8, width: 0.06, len: 8, trail: 0.25, flash: 1.1 },
+  cuchillo: { color: 0, width: 0, len: 0, trail: 0, flash: 0 },
 };
 
 const ROCKET_SMOKE = [0xffd08a, 0xe5e7eb, 0xb6bcc6] as const;

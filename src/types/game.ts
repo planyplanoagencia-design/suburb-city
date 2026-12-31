@@ -80,14 +80,14 @@ export interface Zipline {
   b: [number, number, number];
 }
 
-export type WeaponId = 'm4_suburbio' | 'ak_chambers' | 'mp40_barrio' | 'm1887_20' | 'awm_estero' | 'rompelatas';
-/** Armas que lastiman a personas (el Rompelatas solo rompe vehículos) */
-export type GunId = Exclude<WeaponId, 'rompelatas'>;
+export type WeaponId = 'm4_suburbio' | 'ak_chambers' | 'mp40_barrio' | 'm1887_20' | 'awm_estero' | 'rompelatas' | 'aguacero' | 'centella' | 'manglar' | 'cuchillo';
+/** Las que disparan balas (el Rompelatas solo rompe vehículos; el cuchillo es de cerca) */
+export type GunId = Exclude<WeaponId, 'rompelatas' | 'cuchillo'>;
 
 export interface WeaponDef {
   id: WeaponId;
   name: string;
-  category: 'AR' | 'SMG' | 'SG' | 'SR' | 'RL';
+  category: 'AR' | 'SMG' | 'SG' | 'SR' | 'RL' | 'LMG' | 'HG' | 'DMR' | 'ME';
   damage: number;
   headshotDamage: number;
   fireRate: number; // segundos entre disparos
@@ -130,8 +130,9 @@ export interface LootItem {
 export type ThrowableType = 'granada' | 'cegadora' | 'humo' | 'globo' | 'pintura';
 
 export interface PlayerInventory {
-  slots: [WeaponSlot, WeaponSlot | null];
-  activeSlot: 0 | 1;
+  /** Dos armas y el cuchillo, que siempre va contigo */
+  slots: [WeaponSlot, WeaponSlot | null, WeaponSlot];
+  activeSlot: 0 | 1 | 2;
   reserveAmmo: number;
   medkits: number;
   glooWalls: number;

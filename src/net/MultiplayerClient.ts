@@ -15,7 +15,7 @@ export interface MultiplayerCallbacks {
 }
 
 /** Subir este número al cambiar botín, armas, mapa o mensajes: solo juegan juntos los de la misma versión */
-const NET_VERSION = 7;
+const NET_VERSION = 8;
 
 export type RoomReply =
   | { type: 'room_created'; code: string }

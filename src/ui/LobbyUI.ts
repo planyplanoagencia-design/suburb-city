@@ -37,7 +37,7 @@ interface StudioSpark {
   size: number;
 }
 
-const WEAPON_ORDER: readonly WeaponId[] = ['m4_suburbio', 'ak_chambers', 'mp40_barrio', 'm1887_20', 'awm_estero'];
+const WEAPON_ORDER: readonly WeaponId[] = ['m4_suburbio', 'ak_chambers', 'mp40_barrio', 'm1887_20', 'awm_estero', 'aguacero', 'manglar', 'centella', 'cuchillo'];
 const UNDER_HELMET: readonly HairStyleId[] = ['fade', 'long_wavy', 'ponytail', 'pigtails'];
 const SPARK_COUNT = 26;
 const DIFF_NOTE: Record<Difficulty, string> = {

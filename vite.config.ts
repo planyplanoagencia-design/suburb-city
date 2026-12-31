@@ -11,7 +11,7 @@ export default defineConfig({
   build: {
     target: 'es2020',
     minify: 'terser',
-    terserOptions: { module: true, compress: { passes: 3, ecma: 2020 } },
+    terserOptions: { module: true, compress: { passes: 3, ecma: 2020, drop_console: ['warn'] } },
     sourcemap: false,
     rollupOptions: {
       output: {

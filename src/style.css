@@ -659,6 +659,9 @@ select:focus {
   background: rgba(245, 158, 11, 0.22);
 }
 
+.weapon-card.knife { min-width: 0; width: 46px; flex: none; padding: 4px; position: relative; }
+.weapon-card.knife svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+
 .quick-item-btn.gloo-btn {
   border-color: #06b6d4;
   background: rgba(8, 51, 68, 0.88);
@@ -1117,8 +1120,9 @@ select:focus {
 body:has(.practice) .hud-toast { margin-top: 96px; }
 body:has(.practice) .drone-top-bar { top: 150px; }
 .is-down .lock-hint { display: none; }
-.quick-item-btn[data-key] { position: relative; }
-.quick-item-btn[data-key]::after { content: attr(data-key); position: absolute; top: -7px; left: -5px; min-width: 15px; padding: 0 3px; border-radius: 4px; background: #f8fafc; color: #0f172a; font-size: 9px; font-weight: 900; line-height: 14px; }
+:is(.quick-item-btn, .weapon-card)[data-key] { position: relative; }
+body.touch .weapon-card[data-key]::after { display: none; }
+:is(.quick-item-btn, .weapon-card)[data-key]::after { content: attr(data-key); position: absolute; top: -7px; left: -5px; min-width: 15px; padding: 0 3px; border-radius: 4px; background: #f8fafc; color: #0f172a; font-size: 9px; font-weight: 900; line-height: 14px; }
 .quick-item-btn.urgent { animation: urge 0.7s infinite alternate; }
 @keyframes urge { to { box-shadow: 0 0 0 4px #4ade80; } }
 

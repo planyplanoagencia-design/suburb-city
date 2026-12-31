@@ -29,7 +29,7 @@ interface HandlingProfile {
 const DEG = Math.PI / 180;
 const p = (pitchDeg: number, yawDeg: number): readonly [number, number] => [pitchDeg * DEG, yawDeg * DEG];
 
-const PROFILES: Record<WeaponId, HandlingProfile> = {
+const PROFILES: Partial<Record<WeaponId, HandlingProfile>> = {
   m4_suburbio: {
     // Estable y controlable en ráfagas medias
     pattern: [
@@ -143,6 +143,14 @@ const PROFILES: Record<WeaponId, HandlingProfile> = {
     firstShotMul: [1, 1, 1],
   },
 };
+/** Parte del comportamiento de otra arma y cambia lo suyo */
+const like = (id: WeaponId, kick: number, more: Partial<HandlingProfile>): HandlingProfile => ({
+  ...PROFILES[id]!, pattern: PROFILES[id]!.pattern.map(([a, b]) => [a * kick, b * kick] as const), ...more,
+});
+PROFILES.aguacero = like('ak_chambers', 0.72, { spreadPerShot: 0.006, spreadCap: 0.12, moveMul: 1.7, sprintMul: 2.3, crouchMul: 0.6, proneMul: 0.35 });
+PROFILES.centella = like('m1887_20', 0.8, { spreadPerShot: 0.022, spreadCap: 0.07, crosshairMax: 0.1, aimMul: 0.5 });
+PROFILES.manglar = like('awm_estero', 0.45, { spreadPerShot: 0.012, spreadCap: 0.045, aimMul: 0.05, recoilStiffness: 95 });
+PROFILES.cuchillo = like('rompelatas', 0, { crosshairMax: 0.03 });
 
 const DEFAULT_DEF: WeaponDef = {
   id: 'm4_suburbio',
@@ -172,7 +180,7 @@ export class WeaponHandling {
   public readonly recoil = { pitch: 0, yaw: 0 };
 
   private def: WeaponDef = DEFAULT_DEF;
-  private profile: HandlingProfile = PROFILES[DEFAULT_DEF.id];
+  private profile: HandlingProfile = PROFILES[DEFAULT_DEF.id]!;
   private shotIndex = 0;
   private extraSpread = 0;
   private pitchVel = 0;
@@ -185,7 +193,7 @@ export class WeaponHandling {
 
   public setWeapon(def: WeaponDef): void {
     this.def = def;
-    this.profile = PROFILES[def.id] ?? PROFILES.m4_suburbio;
+    this.profile = PROFILES[def.id] ?? PROFILES.m4_suburbio!;
     this.shotIndex = 0;
     this.extraSpread = 0;
     this.pitchVel = 0;

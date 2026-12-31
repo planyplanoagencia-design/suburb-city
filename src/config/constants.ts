@@ -120,6 +120,26 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoil: 0.05,
     color: '#ff8a1f',
   },
+  // Muchas balas y poca puntería: para cubrir a tu equipo
+  aguacero: {
+    id: 'aguacero', name: 'Aguacero', category: 'LMG', damage: 22, headshotDamage: 44, fireRate: 0.1, magSize: 75, pellets: 1,
+    spread: 0.032, range: 80, adsFov: 46, reloadTime: 4.2, falloff: 40, recoil: 0.022, color: '#84a34b',
+  },
+  // Pocas balas, pega duro de cerca y recarga rápido
+  centella: {
+    id: 'centella', name: 'Centella', category: 'HG', damage: 46, headshotDamage: 104, fireRate: 0.34, magSize: 7, pellets: 1,
+    spread: 0.016, range: 46, adsFov: 48, reloadTime: 1.4, falloff: 18, recoil: 0.04, color: '#cbd5e1',
+  },
+  // Entre rifle y francotirador: mira de 4×, tiro a tiro
+  manglar: {
+    id: 'manglar', name: 'Manglar', category: 'DMR', damage: 48, headshotDamage: 112, fireRate: 0.38, magSize: 10, pellets: 1,
+    spread: 0.05, range: 140, adsFov: 40, scopeFovs: [18.1], reloadTime: 2.2, falloff: 90, recoil: 0.035, color: '#b9793f',
+  },
+  // Siempre contigo: no gasta balas y con él en la mano corres más
+  cuchillo: {
+    id: 'cuchillo', name: 'Cuchillo', category: 'ME', damage: 55, headshotDamage: 80, fireRate: 0.55, magSize: 1, pellets: 1,
+    spread: 0, range: 2.6, adsFov: 55, reloadTime: 0.1, falloff: 2.6, recoil: 0, color: '#e2e8f0',
+  },
 };
 
 export const THROWABLES: Record<ThrowableType, { icon: string; name: string; max: number }> = {

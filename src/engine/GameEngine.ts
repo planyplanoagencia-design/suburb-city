@@ -173,7 +173,7 @@ export class GameEngine {
 
   private freshInventory(): PlayerInventory {
     return {
-      slots: [{ def: WEAPONS.m4_suburbio, magAmmo: WEAPONS.m4_suburbio.magSize }, null],
+      slots: [{ def: WEAPONS.m4_suburbio, magAmmo: WEAPONS.m4_suburbio.magSize }, null, { def: WEAPONS.cuchillo, magAmmo: 1 }],
       activeSlot: 0,
       reserveAmmo: 120,
       medkits: 2,
@@ -262,8 +262,8 @@ export class GameEngine {
     window.addEventListener('resize', () => this.resize());
   }
 
-  public selectWeaponSlot(slot: 0 | 1): void {
-    if (!this.inv.slots[slot]) return;
+  public selectWeaponSlot(slot: 0 | 1 | 2): void {
+    if (!this.inv.slots[slot] || slot === this.inv.activeSlot) return;
     this.inv.activeSlot = slot;
     const def = this.inv.slots[slot]!.def;
     this.equip();
@@ -282,6 +282,7 @@ export class GameEngine {
     this.localRig?.weaponModel?.startSwap();
     this.controls.setZoomLevels(def.scopeFovs?.length ?? 0);
     this.combatHud.setWeapon(def);
+    if (this.controller) this.controller.lightness = def.category === 'ME' ? 1.1 : 1;
   }
 
   public triggerPlaneJump(): void {
@@ -490,6 +491,11 @@ export class GameEngine {
         if (!w) return;
         this.vFrom.fromArray(msg.f);
         this.vTo.fromArray(msg.t);
+        if (w.category === 'ME') {
+          soundFX.shot(w.id, this.vFrom);
+          this.remoteShooting.set(msg.id, performance.now() + 250);
+          break;
+        }
         if (w.id === 'rompelatas') this.rockets.launch(this.vFrom, this.vTo, w.range, false, this.mapData.colliders);
         else this.combatFX.tracer(this.vFrom, this.vTo, w.id, this.foeId(msg.id));
         this.combatFX.flash(this.vFrom, w.id);
@@ -598,7 +604,7 @@ export class GameEngine {
   private brakeAim(scoped: boolean): void {
     let brake = 0;
     const c = this.controller!;
-    if (this.controls.touchMode && !c.isAirDropping() && !c.droneMode && this.getActiveWeaponSlot().def.id !== 'rompelatas') {
+    if (this.controls.touchMode && !c.isAirDropping() && !c.droneMode && this.getActiveWeaponSlot().def.damage > 0) {
       const zone = scoped ? 0.03 : 0.11;
       const target = this.botManager.findAimAssistTarget(this.camera, zone, this.mapData.colliders, this.isSmokeBetweenBound);
       if (target) {
@@ -1072,10 +1078,9 @@ export class GameEngine {
       }
     }
 
-    // Cambio de arma entre Slot 1 y Slot 2
-    if (input.swapWeaponPressed && this.inv.slots[1]) {
-      this.selectWeaponSlot(this.inv.activeSlot === 0 ? 1 : 0);
-    }
+    // Cambio de arma: el botón va pasando por las dos armas y el cuchillo
+    if (input.swapWeaponPressed) this.selectWeaponSlot(this.inv.activeSlot === 2 ? 0 : this.inv.activeSlot === 0 && this.inv.slots[1] ? 1 : 2);
+    else if (input.slotPick >= 0) this.selectWeaponSlot(input.slotPick as 0 | 1 | 2);
 
     // Modo Dron educativo
     if (input.droneTogglePressed && this.vehicleSystem.getActiveVehicle()) {
@@ -1239,7 +1244,7 @@ export class GameEngine {
     if (this.landingGraceTimer > 0) this.landingGraceTimer -= dt;
 
     // Loot cercano + AUTO-LOOT estilo Free Fire (munición, botiquines, gloo, chaleco, mochila)
-    this.lootSystem.update(dt, this.controller.position.x, this.controller.position.z);
+    this.lootSystem.update(dt, this.controller.position.x, this.controller.position.z, this.camera);
     const nearestLoot =
       !airDropping && !this.controller.droneMode && !veh
         ? this.lootSystem.getNearestAvailable(
@@ -2144,7 +2149,8 @@ export class GameEngine {
     }
 
     const w = slot.def;
-    slot.magAmmo -= 1;
+    const melee = w.category === 'ME';
+    if (!melee) slot.magAmmo -= 1;
     this.fireCooldown = Math.min(0, this.fireCooldown) + w.fireRate;
 
     this.stance.aiming = this.controller!.isAiming;
@@ -2156,7 +2162,7 @@ export class GameEngine {
     this.weaponHandling.onShot(this.stance);
     this.localRig?.weaponModel?.onShot();
     soundFX.shot(w.id);
-    this.controller!.addShake(w.category === 'SR' ? 0.5 : w.category === 'SG' ? 0.42 : 0.12);
+    this.controller!.addShake(w.category === 'SR' ? 0.5 : w.category === 'SG' ? 0.42 : melee ? 0.05 : 0.12);
     const scoped = this.camera.fov < 30;
 
     if (this.localRig?.weaponModel) {
@@ -2176,7 +2182,7 @@ export class GameEngine {
       // Desde la mira el arma no se ve: la bala sale justo debajo del ojo
       this.vStart.copy(this.camera.position).addScaledVector(this.vShotDir, 1.6);
       this.vStart.y -= 0.22;
-    } else {
+    } else if (!melee) {
       this.impactFX.muzzle(this.vStart, w.color, this.vShotDir);
       this.combatFX.flash(this.vStart, w.id);
       this.vMuzzle.copy(this.vStart).addScaledVector(this.vShotDir, -0.6);
@@ -2205,6 +2211,7 @@ export class GameEngine {
       this.raycaster.setFromCamera(this.vNdc, this.camera);
 
       this.startRayAtPlayer(scoped);
+      if (melee) this.aimSlash(botTargets, w.range);
       const botHits = this.raycaster.intersectObjects(botTargets, false);
       const missionHits = this.raycaster.intersectObjects(missionTargets, false);
       const glooHits = this.raycaster.intersectObjects(glooTargets, true);
@@ -2243,7 +2250,7 @@ export class GameEngine {
 
       if (this.zombies) {
         this.vTo.copy(ray.origin).addScaledVector(ray.direction, bestDist);
-        zombie = this.zombies.hitBy(ray.origin, this.vTo, 0, this.vTmp);
+        zombie = this.zombies.hitBy(ray.origin, this.vTo, melee ? 0.35 : 0, this.vTmp);
         if (zombie >= 0) {
           this.vEnd.copy(this.vTmp);
           hitKind = 'zombie';
@@ -2267,7 +2274,7 @@ export class GameEngine {
         bestObj = glooFirst ? wallOfGloo.object : null;
       }
 
-      this.combatFX.tracer(this.vStart, this.vEnd, w.id);
+      if (!melee) this.combatFX.tracer(this.vStart, this.vEnd, w.id);
       this.vLastEnd.copy(this.vEnd);
 
       if (hitKind === 'bot' && bestObj) {
@@ -2325,18 +2332,34 @@ export class GameEngine {
         this.impactFX.impact(this.vEnd, 'gloo');
       } else if (hitKind === 'world') {
         this.impactFX.impact(this.vEnd, 'world');
-        const tag = this.combatFX.bulletMark(this.vEnd, this.mapData.colliders, w.category === 'SR');
+        const tag = melee ? 'wall' : this.combatFX.bulletMark(this.vEnd, this.mapData.colliders, w.category === 'SR');
         if (p === 0) this.impactSound(tag, this.vEnd);
       }
     }
 
-    if (!this.shared || this.isHost) this.botManager.incoming(this.controller!.position, this.vLastEnd, w.category === 'SR' ? 70 : 45);
+    if (!this.shared || this.isHost) this.botManager.incoming(this.controller!.position, this.vLastEnd, w.category === 'SR' ? 70 : melee ? 6 : 45);
     if (this.shared) {
       this.net.sendMatch({ type: 'shot', f: this.pack(this.vStart), t: this.pack(this.vLastEnd), w: w.id });
       for (const [i, h] of sharedHits) {
         const hit = { dmg: h.dmg, head: h.head, w: w.id };
         this.net.sendMatch(typeof i === 'string' ? { type: 'vs_hit', to: i, ...hit } : { type: 'hit', i, ...hit });
       }
+    }
+  }
+
+  /** El tajo busca solo al rival que tienes delante, al alcance del brazo */
+  private aimSlash(targets: THREE.Object3D[], reach: number): void {
+    const { ray } = this.raycaster;
+    ray.origin.copy(this.vGun);
+    let best = reach;
+    this.vShotDir.copy(ray.direction);
+    for (const t of targets) {
+      if (t.userData.isHead) continue; // busca el cuerpo; a la cabeza solo si apuntas tú
+      t.getWorldPosition(this.vTo).sub(this.vGun);
+      const d = this.vTo.length();
+      if (d >= best || this.vTo.dot(this.vShotDir) < d * 0.55) continue;
+      best = d;
+      ray.direction.copy(this.vTo).divideScalar(Math.max(0.01, d));
     }
   }
 

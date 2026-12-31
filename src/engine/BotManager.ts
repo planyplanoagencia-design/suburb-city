@@ -35,8 +35,11 @@ const BOT_GUNS: Record<GunId, BotGun> = {
   mp40_barrio: { damage: 5, burst: 6, rest: 0.9, prefer: 11, reach: 22, style: 'flanco' },
   m1887_20: { damage: 20, burst: 1, rest: 1.2, prefer: 6, reach: 12, style: 'asalto' },
   awm_estero: { damage: 42, burst: 1, rest: 2.6, prefer: 44, reach: 90, style: 'tirador' },
+  aguacero: { damage: 6, burst: 8, rest: 1.5, prefer: 24, reach: 40, style: 'apoyo' },
+  centella: { damage: 13, burst: 2, rest: 1.1, prefer: 10, reach: 20, style: 'flanco' },
+  manglar: { damage: 18, burst: 1, rest: 1.3, prefer: 34, reach: 64, style: 'apoyo' },
 };
-const BOT_WEAPONS: readonly WeaponId[] = ['m4_suburbio', 'mp40_barrio', 'ak_chambers', 'm1887_20', 'awm_estero'];
+const BOT_WEAPONS: readonly WeaponId[] = ['m4_suburbio', 'mp40_barrio', 'ak_chambers', 'm1887_20', 'awm_estero', 'aguacero', 'manglar', 'centella'];
 /** Contra otros bots pegan menos: la partida la decide el jugador */
 const BOT_VS_BOT = 0.5;
 /** Daño que deja pasar la protección: [cuerpo, cabeza] */

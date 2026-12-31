@@ -46,6 +46,7 @@ export class TouchControls {
   private medkitQueued = false;
   private glooQueued = false;
   private swapWeaponQueued = false;
+  private slotPick: -1 | 0 | 1 | 2 = -1;
   private droneQueued = false;
   private throwHeld = false;
   private throwReleaseQueued = false;
@@ -317,6 +318,7 @@ export class TouchControls {
       medkitPressed: this.medkitQueued,
       glooPressed: this.glooQueued,
       swapWeaponPressed: this.swapWeaponQueued,
+      slotPick: this.slotPick,
       droneTogglePressed: this.droneQueued,
       zoomStep: this.zoomStep,
       throwHeld: this.throwHeld || this.keys.has('KeyT'),
@@ -347,6 +349,7 @@ export class TouchControls {
     this.medkitQueued = false;
     this.glooQueued = false;
     this.swapWeaponQueued = false;
+    this.slotPick = -1;
     this.droneQueued = false;
     this.throwReleaseQueued = false;
     this.cycleThrowableQueued = false;
@@ -438,8 +441,9 @@ export class TouchControls {
       if (e.code === 'KeyR') this.reloadQueued = true;
       if (e.code === 'KeyH' && !e.repeat) this.medkitQueued = true;
       if (e.code === 'KeyG' && !e.repeat) this.glooQueued = true;
-      if ((e.code === 'KeyX' || e.code === 'Digit3') && !e.repeat) this.cycleThrowableQueued = true;
-      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Tab') {
+      if (e.code === 'KeyX' && !e.repeat) this.cycleThrowableQueued = true;
+      if (/^Digit[123]$/.test(e.code)) this.slotPick = (Number(e.code[5]) - 1) as 0 | 1 | 2;
+      if (e.code === 'Tab') {
         if (e.code === 'Tab') e.preventDefault();
         this.swapWeaponQueued = true;
       }

@@ -102,7 +102,8 @@
   #lb-closet { top: 80px; }
   .creator-tab-btn { font-size: 14px; }
 }
-.lb-scroll .weapon-preview-list { display: grid; grid-template-columns: 1fr 1fr; }
-.lb-scroll .weapon-pill-btn { padding: 4px 6px; font-size: 11px; white-space: nowrap; }
+.lb-scroll .weapon-preview-list { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+.lb-scroll .weapon-pill-btn { justify-content: center; padding: 4px 2px; font-size: 10px; white-space: nowrap; }
+.lb-scroll .wp-dot { display: none; }
 .lb-scroll .weapon-preview-footer { flex-direction: column; align-items: stretch; }
 .lb-scroll .test-weapon-btn { min-height: 40px; }

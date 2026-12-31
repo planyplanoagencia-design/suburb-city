@@ -21,6 +21,8 @@ export interface InputState {
   medkitPressed: boolean;
   glooPressed: boolean;
   swapWeaponPressed: boolean;
+  /** Tecla 1, 2 o 3: el espacio pedido; -1 si ninguno */
+  slotPick: -1 | 0 | 1 | 2;
   droneTogglePressed: boolean;
   throwHeld?: boolean;
   throwRelease?: boolean;
@@ -112,6 +114,8 @@ export class PlayerController {
   private readonly vRight = new THREE.Vector3();
   private readonly vCamForward = new THREE.Vector3();
   private readonly vCamRight = new THREE.Vector3();
+  /** Con el cuchillo en la mano se corre más */
+  public lightness = 1;
   private readonly vMoveDir = new THREE.Vector3();
   private readonly vFocus = new THREE.Vector3();
   private readonly vDesiredCam = new THREE.Vector3();
@@ -433,7 +437,7 @@ export class PlayerController {
         ? 9.0
         : 5.6;
       this.grabbed = Math.max(0, this.grabbed - dt);
-      const maxSpeed = baseSpeed * this.movementFeel.out.speedMultiplier * (this.grabbed > 0 ? 0.5 : 1);
+      const maxSpeed = baseSpeed * this.movementFeel.out.speedMultiplier * this.lightness * (this.grabbed > 0 ? 0.5 : 1);
 
       // ⚡ IMPULSO RELÁMPAGO (DASH dramático estilo Tatsuya / Apex)
       if (input.dashPressed && this.dashCooldown <= 0 && !this.isProne) {

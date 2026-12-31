@@ -60,10 +60,10 @@ export class HudUI {
   private readonly hpTextEl = document.getElementById('hud-hp-text')!;
   private readonly slot0El = document.getElementById('weapon-slot-0')!;
   private readonly slot1El = document.getElementById('weapon-slot-1')!;
+  private readonly knifeEl = document.getElementById('weapon-slot-2')!;
   private readonly medkitCountEl = document.getElementById('hud-medkit-count')!;
   private readonly glooCountEl = document.getElementById('hud-gloo-count')!;
   private readonly tbtnHealEl = document.getElementById('tbtn-heal')!;
-  private readonly tbtnSwapEl = document.getElementById('tbtn-swap')!;
   private readonly tbtnGlooEl = document.getElementById('tbtn-gloo')!;
   private readonly throwIconEl = document.getElementById('hud-throw-icon')!;
   private readonly throwCountEl = document.getElementById('hud-throw-count')!;
@@ -92,13 +92,14 @@ export class HudUI {
   constructor(
     onExitToLobby: () => void,
     onPlayAgain: () => void,
-    onSelectSlot: (slot: 0 | 1) => void,
+    onSelectSlot: (slot: 0 | 1 | 2) => void,
     onPlaneJump: () => void,
   ) {
     document.getElementById('btn-exit-lobby')!.addEventListener('click', onExitToLobby);
     document.getElementById('btn-play-again')!.addEventListener('click', onPlayAgain);
     onTap(this.slot0El, () => onSelectSlot(0));
     onTap(this.slot1El, () => onSelectSlot(1));
+    onTap(this.knifeEl, () => onSelectSlot(2));
     onTap(this.planeJumpBtn, onPlaneJump);
   }
 
@@ -282,7 +283,7 @@ export class HudUI {
     this.medkitCountEl.parentElement!.classList.toggle('urgent', vitals.hp < 45 && inv.medkits > 0);
     this.tbtnHealEl.dataset.n = String(inv.medkits);
     this.tbtnHealEl.classList.toggle('urgent', vitals.hp < 45 && inv.medkits > 0);
-    this.tbtnSwapEl.classList.toggle('cooling', !inv.slots[inv.activeSlot === 0 ? 1 : 0]);
+    this.knifeEl.classList.toggle('active', inv.activeSlot === 2);
     this.glooCountEl.textContent = String(inv.glooWalls);
     this.tbtnGlooEl.dataset.n = String(inv.glooWalls);
     const tIcon = THROWABLES[inv.activeThrowable].icon;
